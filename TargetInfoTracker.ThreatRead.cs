@@ -24,20 +24,12 @@ namespace Stellar.TargetLens;
 /// </summary>
 internal sealed partial class TargetInfoTracker
 {
-    private const int AttrNameId = 1;             // EAttrType.AttrName — the live entity's display name (string attr)
-
     // ── Interop handles (resolved once) ─────────────────────────────────────────
     private bool        _threatInteropResolved;
     private Type?       _hateInfoInteropType;      // Zproto.HateInfo (interop)
     private Type?       _closedRepeatedHateType;   // RepeatedField<HateInfo> (interop, closed)
     private MethodInfo? _miGetAttrHate;            // T1: ZEntity.GetAttr<RepeatedField<HateInfo>>(EAttrType,bool)
     private object?     _hateAttrBox;              // boxed EAttrType value 474
-
-    // Player-name read (Change 1 — real names off the live entity's AttrName). GetAttr<T> has no string
-    // instantiation on this build, so the name is marshalled natively off the GetLuaAttr(1) IAttr wrapper's get_Value
-    // (same wall the shield read hit). ⚠️ Do NOT close GetAttr<T> over typeof(object): System.Object has no IL2CPP
-    // class pointer, so Il2CppInterop resolves Class::FromIl2CppType(0x20) — it never returned a value (always threw)
-    // and, behind the framework's native fast-path stub, it killed the game with an AccessViolation.
 
     // Cached winning technique for the session (0 = not yet proven). Once a technique returns a non-null list we
     // lock to it — later frames run only that one (a null then just means "no hate list this frame").
@@ -195,38 +187,5 @@ internal sealed partial class TargetInfoTracker
         if (ptr == IntPtr.Zero || _closedRepeatedHateType == null) return null;
         try { return Activator.CreateInstance(_closedRepeatedHateType, ptr); }
         catch { return null; }
-    }
-
-    // ── Player-name read (Change 1) — the AttrName technique the resolution ladder in Threat.cs uses ──
-
-    // Native get_Value on the GetLuaAttr(1) IAttr wrapper, marshalling the returned Il2Cpp string object straight to
-    // managed — the same wall (and the same native path) the shield read broke through. Fully guarded → "" on any
-    // miss (the ladder then tries the non-entity fallbacks).
-    private string ReadAttrNameNative(object ent)
-    {
-        try
-        {
-            if (!ResolveGetLuaAttr(ent)) return "";
-            object? iattr;
-            try { iattr = _miGetLuaAttr!.Invoke(ent, new object[] { AttrNameId }); } catch { return ""; }
-            if (iattr == null) return "";
-
-            IntPtr ptr = NativePtr(iattr);
-            if (ptr == IntPtr.Zero) return "";
-
-            IntPtr method = IntPtr.Zero;
-            for (IntPtr k = IL2CPP.il2cpp_object_get_class(ptr); k != IntPtr.Zero; k = IL2CPP.il2cpp_class_get_parent(k))
-            {
-                method = IL2CPP.il2cpp_class_get_method_from_name(k, "get_Value", 0);
-                if (method != IntPtr.Zero) break;
-            }
-            if (method == IntPtr.Zero) return "";
-
-            IntPtr exc = IntPtr.Zero, res;
-            unsafe { res = IL2CPP.il2cpp_runtime_invoke(method, ptr, (void**)null, ref exc); }
-            if (exc != IntPtr.Zero || res == IntPtr.Zero) return "";
-            return IL2CPP.Il2CppStringToManaged(res) ?? "";
-        }
-        catch { return ""; }
     }
 }

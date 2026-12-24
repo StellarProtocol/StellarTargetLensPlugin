@@ -111,6 +111,9 @@ internal sealed partial class TargetInfoTracker
             if (string.IsNullOrEmpty(name)) name = cfgName;
             if (string.IsNullOrEmpty(name)) name = ResolveMonsterName(configId);
             if (string.IsNullOrEmpty(name) && uuidMobId != configId) name = ResolveMonsterName(uuidMobId);
+            // Last resort: the live entity's AttrName (server-set; covers empty-Name table rows such as the S4 Denvel
+            // boss variants). Cached per target uuid — see TargetInfoTracker.AttrName.cs.
+            if (string.IsNullOrEmpty(name) && targetEnt != null) name = ResolveTargetAttrName(targetUuid, targetEnt);
 
             // Entity-dependent reads (HP / level / rank / distance). Stay at defaults when the entity never resolved.
             long   hp = 0, maxHp = 0, stunned = 0, maxStunned = 0, level = 0;

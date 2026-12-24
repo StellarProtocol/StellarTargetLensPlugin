@@ -143,6 +143,7 @@ internal sealed partial class NearbyMonsterTracker
             {
                 _diagLastLocalUuid = localUuid;
                 _bigCandidateLogged = false;
+                _attrNames.Clear();   // new scene/login → drop the per-uuid AttrName cache (see .AttrName.cs)
             }
             if (candidates > BigCandidateWarn && !_bigCandidateLogged)
             {
@@ -204,8 +205,11 @@ internal sealed partial class NearbyMonsterTracker
             string name = ResolveMonsterName(ent);
             string rank = ResolveRank(ent);
 
-            // An unresolved (empty/whitespace) name means a useless nameless row → drop it. The boss and named mobs
-            // resolve a real name via entRow_→_base.Name (or the table lookup), so they're unaffected.
+            // Table name empty → try the live AttrName (server-set; the S4 Denvel boss variants have an empty-Name
+            // MonsterTable row). Cached per uuid, misses included — see NearbyMonsterTracker.AttrName.cs.
+            if (string.IsNullOrWhiteSpace(name)) name = ResolveAttrNameCached(uuid, ent);
+
+            // Still no name → a useless nameless helper/trigger row → drop it.
             if (string.IsNullOrWhiteSpace(name)) continue;
 
             if (!TryGetPosition(ent, out var pos)) continue;   // unknown distance → excluded from the capped list
