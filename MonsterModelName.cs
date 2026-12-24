@@ -8,8 +8,8 @@ namespace Stellar.TargetLens;
 /// <summary>
 /// Name fallback for MonsterTable rows whose own <c>Name</c> is EMPTY: use the Name of the row its <c>ModelID</c>
 /// points at. The S4 "Illusion-Shroud - Dark Mist Fortress" boss spawns as MonsterTable 1708 (Name "", ModelID 1701)
-/// and 1701 is "Denvel"; likewise 1709 (Name "", ModelID 1702) ↔ 1702 "Void Denvel". The live AttrName read
-/// (<see cref="EntityAttrName"/>) did not name it in-game, so this static-table sibling is tried first.
+/// and 1701 is "Denvel"; likewise 1709 (Name "", ModelID 1702) ↔ 1702 "Void Denvel". The live AttrName is null for
+/// this boss in-game (2026-12-25), so this static-table sibling is the only fallback.
 ///
 /// Shared by <see cref="TargetInfoTracker"/> (HUD name) and <see cref="NearbyMonsterTracker"/> (row name). Keyed by
 /// the MonsterTable config id (the entity's <c>BaseId</c> on this build — <c>entRow_</c> doesn't resolve). The table is
@@ -37,30 +37,13 @@ internal static class MonsterModelName
         string name = "";
         try
         {
-            Describe(id, out _, out int modelId, out string modelName);
-            if (modelId > 0 && modelId != id) name = modelName;
+            var row = GetRow(id);
+            int modelId = row != null && _piModelId!.GetValue(row) is int m ? m : 0;
+            if (modelId > 0 && modelId != id && GetRow(modelId) is { } sib) name = _piName!.GetValue(sib) as string ?? "";
         }
         catch { name = ""; }
         _cache[id] = name;
         return name;
-    }
-
-    /// <summary>
-    /// Uncached raw read for diagnostics: the row's own Name, its ModelID, and the ModelID row's Name ("" when the
-    /// ModelID is 0 / self / missing). Callers gate this behind once-per-uuid guards.
-    /// </summary>
-    public static void Describe(long configId, out string ownName, out int modelId, out string modelName)
-    {
-        ownName = ""; modelId = 0; modelName = "";
-        if (configId <= 0 || configId > int.MaxValue) return;
-        var row = GetRow((int)configId);
-        if (row == null) return;
-        try { ownName = _piName?.GetValue(row) as string ?? ""; } catch { ownName = ""; }
-        try { modelId = _piModelId?.GetValue(row) is int m ? m : 0; } catch { modelId = 0; }
-        if (modelId <= 0 || modelId == (int)configId) return;
-        var sib = GetRow(modelId);
-        if (sib == null) return;
-        try { modelName = _piName?.GetValue(sib) as string ?? ""; } catch { modelName = ""; }
     }
 
     private static object? GetRow(int id)

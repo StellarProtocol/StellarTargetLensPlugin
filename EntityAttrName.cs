@@ -6,12 +6,8 @@ using Il2CppInterop.Runtime.InteropTypes;
 namespace Stellar.TargetLens;
 
 /// <summary>
-/// Reads a live entity's display name off its <c>AttrName</c> attribute (<c>EAttrType</c> = 1) — the name the game's
-/// own UI prefers (<c>dmg_loop_item.lua</c> refreshLab reads AttrName FIRST, the MonsterTable name only as fallback).
-/// Shared by <see cref="TargetInfoTracker"/> (threat-row player names + the target HUD name) and
-/// <see cref="NearbyMonsterTracker"/> (Nearby list rows). Needed for monsters whose MonsterTable row has an EMPTY
-/// Name — e.g. the S4 "Illusion-Shroud" Denvel / Void Denvel boss variants (MonsterTable 1708 / 1709): the server
-/// sets AttrName for them, so without this read they showed "(unknown)" and vanished from Nearby.
+/// Reads a live entity's display name off its <c>AttrName</c> attribute (<c>EAttrType</c> = 1). Used by the threat
+/// table's player-name ladder (<c>TargetInfoTracker.Threat.cs</c>) — real names off the live entity.
 ///
 /// Technique (the proven one, KB Threat-Aggro-Tracking.md): <c>ZEntity.GetLuaAttr(1)</c> returns the opaque
 /// <c>IAttr</c> wrapper → native <c>get_Value</c> invoke on its pointer → <c>Il2CppStringToManaged</c>.
@@ -19,7 +15,8 @@ namespace Stellar.TargetLens;
 /// over <c>typeof(object)</c>: System.Object has no IL2CPP class pointer → it always threw and, behind the framework's
 /// native fast-path stub, killed the game with an AccessViolation.
 ///
-/// It is a native invoke + a managed string per call, so callers cache the result per uuid — never read it per frame.
+/// NOT a monster-name source: the S4 Illusion-Shroud Denvel boss (empty MonsterTable Name) has a null AttrName in-game
+/// (2026-12-25) — monsters use the ModelID sibling instead (<see cref="MonsterModelName"/>).
 /// Fully guarded: any miss returns "".
 /// </summary>
 internal static class EntityAttrName
@@ -38,33 +35,8 @@ internal static class EntityAttrName
     private static IntPtr _getValueClass;
     private static IntPtr _getValueMethod;
 
-    public static string Read(object ent) => ReadCore(ent, out _);
-
-    /// <summary>
-    /// Diagnostic-only variant: says WHICH step failed, for the once-per-target <c>[TargetName]</c> log line —
-    /// <c>no-iattr</c> (GetLuaAttr unresolved / threw / returned no IL2CPP wrapper), <c>no-get_Value</c>,
-    /// <c>exception</c> (get_Value threw natively, or a managed throw), <c>null</c> (get_Value returned null),
-    /// <c>''</c> (empty string) or <c>'value'</c>. Allocates the result string — never call it on a hot path.
-    /// </summary>
-    public static string ReadDiag(object ent)
+    public static string Read(object ent)
     {
-        string v = ReadCore(ent, out int st);
-        return st switch
-        {
-            StNoIAttr     => "no-iattr",
-            StNoGetValue  => "no-get_Value",
-            StException   => "exception",
-            StNull        => "null",
-            _             => "'" + v + "'",   // StOk — '' when the attr exists but is empty
-        };
-    }
-
-    // ReadCore status codes (int constants, so the hot path Read() pays nothing for the diagnostic split).
-    private const int StOk = 0, StNoIAttr = 1, StNoGetValue = 2, StException = 3, StNull = 4;
-
-    private static string ReadCore(object ent, out int status)
-    {
-        status = StNoIAttr;
         try
         {
             if (!ResolveGetLuaAttr(ent)) return "";
@@ -77,7 +49,6 @@ internal static class EntityAttrName
 
             IntPtr klass = IL2CPP.il2cpp_object_get_class(ptr);
             if (klass == IntPtr.Zero) return "";
-            status = StNoGetValue;
             if (klass != _getValueClass)
             {
                 IntPtr method = IntPtr.Zero;
@@ -92,12 +63,10 @@ internal static class EntityAttrName
 
             IntPtr exc = IntPtr.Zero, res;
             unsafe { res = IL2CPP.il2cpp_runtime_invoke(_getValueMethod, ptr, (void**)null, ref exc); }
-            if (exc != IntPtr.Zero) { status = StException; return ""; }
-            if (res == IntPtr.Zero) { status = StNull; return ""; }
-            status = StOk;
+            if (exc != IntPtr.Zero || res == IntPtr.Zero) return "";
             return IL2CPP.Il2CppStringToManaged(res) ?? "";
         }
-        catch { status = StException; return ""; }
+        catch { return ""; }
     }
 
     // Resolve ZEntity.GetLuaAttr(int) once. Walks the entity's runtime type + base types for the public instance
