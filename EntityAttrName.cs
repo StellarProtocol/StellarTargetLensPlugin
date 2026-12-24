@@ -38,8 +38,33 @@ internal static class EntityAttrName
     private static IntPtr _getValueClass;
     private static IntPtr _getValueMethod;
 
-    public static string Read(object ent)
+    public static string Read(object ent) => ReadCore(ent, out _);
+
+    /// <summary>
+    /// Diagnostic-only variant: says WHICH step failed, for the once-per-target <c>[TargetName]</c> log line —
+    /// <c>no-iattr</c> (GetLuaAttr unresolved / threw / returned no IL2CPP wrapper), <c>no-get_Value</c>,
+    /// <c>exception</c> (get_Value threw natively, or a managed throw), <c>null</c> (get_Value returned null),
+    /// <c>''</c> (empty string) or <c>'value'</c>. Allocates the result string — never call it on a hot path.
+    /// </summary>
+    public static string ReadDiag(object ent)
     {
+        string v = ReadCore(ent, out int st);
+        return st switch
+        {
+            StNoIAttr     => "no-iattr",
+            StNoGetValue  => "no-get_Value",
+            StException   => "exception",
+            StNull        => "null",
+            _             => "'" + v + "'",   // StOk — '' when the attr exists but is empty
+        };
+    }
+
+    // ReadCore status codes (int constants, so the hot path Read() pays nothing for the diagnostic split).
+    private const int StOk = 0, StNoIAttr = 1, StNoGetValue = 2, StException = 3, StNull = 4;
+
+    private static string ReadCore(object ent, out int status)
+    {
+        status = StNoIAttr;
         try
         {
             if (!ResolveGetLuaAttr(ent)) return "";
@@ -52,6 +77,7 @@ internal static class EntityAttrName
 
             IntPtr klass = IL2CPP.il2cpp_object_get_class(ptr);
             if (klass == IntPtr.Zero) return "";
+            status = StNoGetValue;
             if (klass != _getValueClass)
             {
                 IntPtr method = IntPtr.Zero;
@@ -66,10 +92,12 @@ internal static class EntityAttrName
 
             IntPtr exc = IntPtr.Zero, res;
             unsafe { res = IL2CPP.il2cpp_runtime_invoke(_getValueMethod, ptr, (void**)null, ref exc); }
-            if (exc != IntPtr.Zero || res == IntPtr.Zero) return "";
+            if (exc != IntPtr.Zero) { status = StException; return ""; }
+            if (res == IntPtr.Zero) { status = StNull; return ""; }
+            status = StOk;
             return IL2CPP.Il2CppStringToManaged(res) ?? "";
         }
-        catch { return ""; }
+        catch { status = StException; return ""; }
     }
 
     // Resolve ZEntity.GetLuaAttr(int) once. Walks the entity's runtime type + base types for the public instance

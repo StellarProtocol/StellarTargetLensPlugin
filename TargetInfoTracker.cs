@@ -111,8 +111,11 @@ internal sealed partial class TargetInfoTracker
             if (string.IsNullOrEmpty(name)) name = cfgName;
             if (string.IsNullOrEmpty(name)) name = ResolveMonsterName(configId);
             if (string.IsNullOrEmpty(name) && uuidMobId != configId) name = ResolveMonsterName(uuidMobId);
-            // Last resort: the live entity's AttrName (server-set; covers empty-Name table rows such as the S4 Denvel
-            // boss variants). Cached per target uuid — see TargetInfoTracker.AttrName.cs.
+            // Empty table Name → the row's ModelID sibling Name (S4 Denvel variants 1708/1709 → 1701 "Denvel" / 1702
+            // "Void Denvel"; cached per config id, see MonsterModelName.cs). configId is BaseId here (entRow_ is absent
+            // on this build). The temporary once-per-uuid [TargetName] diagnostic lives in TargetInfoTracker.NameDiag.cs.
+            if (string.IsNullOrEmpty(name)) { name = MonsterModelName.SiblingName(configId); LogTargetNameDiag(targetUuid, baseId, configId, targetEnt); }
+            // Last resort: the live entity's AttrName (server-set). Cached per target uuid — see TargetInfoTracker.AttrName.cs.
             if (string.IsNullOrEmpty(name) && targetEnt != null) name = ResolveTargetAttrName(targetUuid, targetEnt);
 
             // Entity-dependent reads (HP / level / rank / distance). Stay at defaults when the entity never resolved.

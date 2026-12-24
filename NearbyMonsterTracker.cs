@@ -144,6 +144,7 @@ internal sealed partial class NearbyMonsterTracker
                 _diagLastLocalUuid = localUuid;
                 _bigCandidateLogged = false;
                 _attrNames.Clear();   // new scene/login → drop the per-uuid AttrName cache (see .AttrName.cs)
+                ResetNearbyDiag();    // …and re-arm the once-per-uuid boss diagnostics (see .NameDiag.cs)
             }
             if (candidates > BigCandidateWarn && !_bigCandidateLogged)
             {
@@ -193,11 +194,11 @@ internal sealed partial class NearbyMonsterTracker
 
             // Camp-relation filter: drop allied/friendly/team entities and non-hostile ally summons BEFORE the
             // alive/distance work. Fail-open per entity and globally (see .Filter.cs) so a miss never blanks the HUD.
-            if (!PassesCampFilter(ent, localEnt)) continue;
+            if (!PassesCampFilter(ent, localEnt)) { DiagNearbyDrop(ent, uuid, "camp"); continue; }
 
             long hp    = ReadAttr(ent, _attrHpBox);
             long maxHp = ReadAttr(ent, _attrMaxHpBox);
-            if (maxHp <= 0 || hp <= 0) continue;   // alive only (dict membership is NOT authoritative death)
+            if (maxHp <= 0 || hp <= 0) { DiagNearbyDrop(ent, uuid, "dead", hp, maxHp); continue; }   // alive only (dict membership is NOT authoritative death)
 
             // Resolve the display name + rank (both fully guarded) now that camp+alive passed. Name is also the "is
             // this a real monster" signal: boss-room helper/trigger/sub-part monsters carry HP + a hostile camp but no
@@ -210,12 +211,13 @@ internal sealed partial class NearbyMonsterTracker
             if (string.IsNullOrWhiteSpace(name)) name = ResolveAttrNameCached(uuid, ent);
 
             // Still no name → a useless nameless helper/trigger row → drop it.
-            if (string.IsNullOrWhiteSpace(name)) continue;
+            if (string.IsNullOrWhiteSpace(name)) { DiagNearbyDrop(ent, uuid, "noname", hp, maxHp); continue; }
 
-            if (!TryGetPosition(ent, out var pos)) continue;   // unknown distance → excluded from the capped list
+            if (!TryGetPosition(ent, out var pos)) { DiagNearbyDrop(ent, uuid, "nopos", hp, maxHp); continue; }   // unknown distance → excluded from the capped list
             float dist = Vector3.Distance(pos, localPos);
-            if (dist > _activeDistanceCap) continue;   // cap = MaxDistanceM, or the player's LockCancelRange when LockableRangeOnly (see .Range.cs)
+            if (dist > _activeDistanceCap) { DiagNearbyDrop(ent, uuid, "range", hp, maxHp, dist); continue; }   // cap = MaxDistanceM, or the player's LockCancelRange when LockableRangeOnly (see .Range.cs)
 
+            if (rank == "Boss") DiagNearbyKeep(uuid, name);   // temporary boss diagnostic (see .NameDiag.cs)
             _scratch.Add(new NearbyEntry(uuid, name, hp, maxHp, dist, rank));
         }
         return walked;
@@ -270,7 +272,8 @@ internal sealed partial class NearbyMonsterTracker
             long attrId  = ReadAttr(ent, _attrIdBox);
             long configId = rowId > 0 ? rowId : (baseId > 0 ? baseId : attrId);
             string tblName = ResolveTableName(configId);
-            return string.IsNullOrEmpty(tblName) ? "" : tblName;
+            // Empty table Name → the ModelID sibling row's Name (S4 Denvel variants; cached per config id, MonsterModelName.cs).
+            return string.IsNullOrEmpty(tblName) ? MonsterModelName.SiblingName(configId) : tblName;
         }
         catch { return ""; }
     }
