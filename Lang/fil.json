@@ -100,6 +100,7 @@
   "tl.sel.search.debuffs": "Maghanap ng debuff…",
   "tl.sel.search.buffs": "Maghanap ng buff…",
   "tl.sel.hidden": "nakatago",
+  "tl.sel.hiddenFilter": "Nakatago",
   "tl.sel.footer": "{0} ang napili",
   "tl.sel.feedback.clearedDebuffs": "✓ Inalis ang lahat ng napiling debuff",
   "tl.sel.feedback.clearedBuffs": "✓ Inalis ang lahat ng napiling buff",

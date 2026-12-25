@@ -44,13 +44,16 @@ public sealed partial class Plugin
     // Body 496 (520 − 2×12) − panel padding 2×10 = 476 inside a panel; the search field takes it minus the ✕ and a 6 px
     // gap. Fixed: InputElement.Width wins over the row layout.
     private const float SelectInnerW       = SelectWindowWidth - 24f - 20f;
-    private const float SelectSearchW      = SelectInnerW - IconButtonSize - SelectPanelGap;
-    // Tab chips "Debuffs 12" (CooldownBar's kind chips): a right-aligned label box (longest: en / fil "Debuffs" ≈ 52
-    // bold 13) + a left-aligned count box (3 digits), so the seam stays put while the count changes and the chip never
-    // resizes. Both tabs the same width.
-    private const float TabChipLabelW      = 56f;
-    private const float TabChipCountW      = 30f;
-    private const float TabChipW           = TabChipLabelW + 5f + TabChipCountW + 16f;   // 107
+    private const float SelectSearchW      = SelectInnerW - IconButtonSize - HiddenChipW - 2f * SelectPanelGap;   // 346
+    // Tab chips "Debuffs 12" (CooldownBar's kind chips): name + count as ONE unit centred in the fixed chip (owner
+    // 2026-12-25: was left-aligned); the count sits in a min-width slot sized for 2 digits (regular 14 ≈ 8 px a digit), so
+    // the name doesn't shift when the count goes 9 → 10 (3+ digits widen the slot). Both tabs the same width; en / fil
+    // "Debuffs" ≈ 52 bold 13 + 4 + 18 = 74 fits.
+    private const float TabChipW           = 107f;
+    private const float TabCountSlotW      = 18f;
+    // "Hidden" list-filter chip right of the search's ✕: 28 px (the search row's height), wide enough for id
+    // "Tersembunyi" (≈ 80 bold 13). The search field gives up its width.
+    private const float HiddenChipW        = 90f;
 
     // Loaded/assigned in the ctor (see Plugin.cs): the dedicated "select" config section + the persisted selection.
     private IConfigSection        _selCfg    = null!;
@@ -112,6 +115,7 @@ public sealed partial class Plugin
                 Placeholder = () => _loc.T(_activeTab == 0 ? "tl.sel.search.debuffs" : "tl.sel.search.buffs"),
             },
             ClearButton(() => SetSelectFilter(string.Empty)),
+            HiddenFilterChip(),
         }, Gap: SelectPanelGap);
 
         var pool = new HudElement[SettingsPoolSize];
@@ -141,6 +145,9 @@ public sealed partial class Plugin
     // One tab chip "Debuffs 12" — CooldownBar's kind chip: on = the TYPE's colour (debuff red / buff green) bold on its
     // 22 % wash, off = muted on the Tile; the ticked count is regular weight in both. Two complete chips in one fixed
     // cell, swapped by a Conditional (bold can't toggle live), sharing one hover flag — switching never moves anything.
+    // Layout: a chip-wide Cell around a CENTRED Row [name (natural width), count slot]. The Cell is what centres it: the
+    // chip's Bare Selectable hugs its child, so the old Row of fixed boxes ([right-aligned 56 px name][left-aligned 30 px
+    // count]) sat at the chip's LEFT edge.
     private HudElement TabChip(int tab)
     {
         var hover = new HoverFlag();
@@ -151,19 +158,57 @@ public sealed partial class Plugin
         string Label() => _loc.T(key);
         string Count() => TabTickedText(tab);
         void Pick() => SwitchSelectTab(tab);
-        HudElement Inner(bool on) => new RowElement(new HudElement[]
+        HudElement Inner(bool on) => new CellElement(new RowElement(new HudElement[]
         {
-            new CellElement(on
-                ? DropBold(new TextElement(Label, Color: () => OnText(), Align: TextAlign.Right, NoWrap: true,
-                    FontSize: 13) { Bold = true, Ellipsize = true })
-                : new TextElement(Label, Color: () => MutedText(), Align: TextAlign.Right, NoWrap: true) { Ellipsize = true },
-                Width: TabChipLabelW),
-            new CellElement(new TextElement(Count, Color: () => on ? Mix(OnText(), OnFill(), 0.2f) : MutedText(),
-                NoWrap: true), Width: TabChipCountW),
-        }, Gap: 5f, Justify: RowJustify.Center);
+            on ? DropBold(new TextElement(Label, Color: () => OnText(), NoWrap: true, FontSize: 13) { Bold = true })
+               : new TextElement(Label, Color: () => MutedText(), NoWrap: true),
+            CountSlot(Count, () => on ? Mix(OnText(), OnFill(), 0.2f) : MutedText(), TabCountSlotW),
+        }, Gap: 4f, Justify: RowJustify.Center), Width: TabChipW);
         return new CellElement(new ConditionalElement(() => _activeTab == tab,
             ChipShell(Inner(true), OnFill, hover, Pick, TabChipW, () => true),
             ChipShell(Inner(false), TileColor, hover, Pick, TabChipW, () => true)), Width: TabChipW);
+    }
+
+    // A left-aligned count in a MIN-width slot: a fixed-width zero-height strut over the text, so the column is never
+    // narrower than `minW` but a longer count widens it (a fixed Cell would clip / spill it).
+    private static HudElement CountSlot(Func<string> count, Func<ColorRgba> color, float minW) => new ColumnElement(new HudElement[]
+    {
+        new SpacerElement(minW, 0.01f),
+        new TextElement(count, Color: () => color(), NoWrap: true),
+    }, Gap: 0.01f);
+
+    // ── "Hidden" list filter (owner 2026-12-25) ───────────────────────────────────────────────────────────────────
+    // Off (default, for everyone) = hidden effects are listed only when picked; On = everything. It filters only which
+    // rows the picker lists — never the HUD, the picks or the counts. Saved in the plugin's "settings" section.
+    private const string ListShowHiddenKey = "picker_show_hidden";
+    private bool _listShowHidden;   // loaded in the ctor (Plugin.cs)
+
+    // On = green bold on the green wash (the house On/Off chip's On), Off = muted on the Tile; "Hidden" in both states.
+    private HudElement HiddenFilterChip()
+    {
+        var hover = new HoverFlag();
+        ColorRgba OnFill() => Over(SuccessColor() with { A = AccentWashAlpha }, PanelColor());
+        Func<string> label = () => _loc.T("tl.sel.hiddenFilter");
+        void Click() => SetListShowHidden(!_listShowHidden);
+        return new CellElement(new ConditionalElement(() => _listShowHidden,
+            ChipShell(DropBold(new TextElement(label, Color: () => EnsureContrast(SuccessColor(), OnFill(), SolidMinContrast),
+                    Width: HiddenChipW, Align: TextAlign.Center, NoWrap: true, FontSize: 13) { Bold = true, Ellipsize = true }),
+                OnFill, hover, Click, HiddenChipW, () => true, SelectRowH),
+            ChipShell(new TextElement(label, Color: () => MutedText(),
+                    Width: HiddenChipW, Align: TextAlign.Center, NoWrap: true) { Ellipsize = true },
+                TileColor, hover, Click, HiddenChipW, () => true, SelectRowH)), Width: HiddenChipW);
+    }
+
+    private const float SelectRowH = 28f;   // the search field / ✕ height
+
+    // Saved at once. The active tab re-filters now (scroll back to the top); the other re-filters on its next switch.
+    private void SetListShowHidden(bool on)
+    {
+        if (_listShowHidden == on) return;
+        _listShowHidden = on;
+        _cfg.Set(ListShowHiddenKey, on);
+        _cfg.Save();
+        ReapplySelectFilter();
     }
 
     private void SwitchSelectTab(int tab)
@@ -172,9 +217,16 @@ public sealed partial class Plugin
         _activeTab = tab;
         CancelUntickAll();
         EnsureBuffTabLoaded();
-        // Re-apply this tab's filter (keeps its search): re-sorts so ticked rows float to the top, and resets the scroll.
-        if (tab == 0) ApplyDebuffTabFilter(_dtFilter);
-        else          ApplyBuffTabFilter(_btFilter);
+        ReapplySelectFilter();
+    }
+
+    // Re-apply the active tab's filter (keeps its search): re-sorts so ticked rows float to the top, rebinds every row
+    // (_selVersion) and scrolls the list back to the top (_selScrollReset). Tab switch, the Hidden chip, and every open
+    // (Plugin.Settings.Open.cs — the list kept its scroll while hidden and reopened mid-list).
+    private void ReapplySelectFilter()
+    {
+        if (_activeTab == 0) ApplyDebuffTabFilter(_dtFilter);
+        else                 ApplyBuffTabFilter(_btFilter);
     }
 
     private void SetSelectFilter(string s)

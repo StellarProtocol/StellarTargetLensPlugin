@@ -100,6 +100,7 @@
   "tl.sel.search.debuffs": "デバフを検索…",
   "tl.sel.search.buffs": "バフを検索…",
   "tl.sel.hidden": "非表示",
+  "tl.sel.hiddenFilter": "非表示",
   "tl.sel.footer": "{0} 件選択中",
   "tl.sel.feedback.clearedDebuffs": "✓ デバフのチェックをすべて外しました",
   "tl.sel.feedback.clearedBuffs": "✓ バフのチェックをすべて外しました",

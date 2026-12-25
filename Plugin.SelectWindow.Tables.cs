@@ -13,7 +13,8 @@ namespace Stellar.TargetLens;
 // Rows are GROUPED by resolved display Name (same-name variants collapse into one row, mirroring CooldownBar):
 // _dtIds/_dtNames/_dtDescs hold one representative per group (first-seen member), _dtMembers holds every id
 // sharing that Name, _dtHidden its game-hidden tag. Picks stay per-id — a group toggle writes all member ids — so the HUD
-// display path (TargetEffectSelection.ShouldShow, per baseId) is unchanged. Hidden rows are always listed (tagged).
+// display path (TargetEffectSelection.ShouldShow, per baseId) is unchanged. Hidden rows are tagged and listed only with
+// the "Hidden" chip On or when picked (Plugin.SelectWindow.cs).
 public sealed partial class Plugin
 {
     private const int SettingsPoolSize = 14;
@@ -153,6 +154,7 @@ public sealed partial class Plugin
     {
         _dtFilter = text ?? ""; _selScrollReset = true; _selVersion++;
         SettingsFilterGroups(_dtFilter, _dtIds, _dtNames, _dtDescs, _dtMembers, _dtHidden, _dtCount, _isDebuffTrackedFn ??= id => _selection.IsPicked(id, true),
+            _listShowHidden,
             out _dtFiltIds, out _dtFiltNames, out _dtFiltDescs, out _dtFiltMembers, out _dtFiltHidden, out _dtFiltCount);
     }
 
@@ -160,15 +162,18 @@ public sealed partial class Plugin
     {
         _btFilter = text ?? ""; _selScrollReset = true; _selVersion++;
         SettingsFilterGroups(_btFilter, _btIds, _btNames, _btDescs, _btMembers, _btHidden, _btCount, _isBuffTrackedFn ??= id => _selection.IsPicked(id, false),
+            _listShowHidden,
             out _btFiltIds, out _btFiltNames, out _btFiltDescs, out _btFiltMembers, out _btFiltHidden, out _btFiltCount);
     }
 
     // Grouped filter (Buffs / Debuffs): search + picked-floats-to-top behaviour, but each row is a Name-group.
     // A group counts as "picked" only when EVERY member id is picked, and that predicate — not a single id — drives the
     // sort. The member arrays (+ the hidden tag) are carried through so the toggle / chip / tooltip reach every id.
-    // Runs on a search edit / tab switch / load only (never per refresh).
-    private static void SettingsFilterGroups(string text, int[] srcIds, string[] srcNames, string[] srcDescs,
-        int[][] srcMembers, bool[] srcHidden, int srcCount, Func<int, bool> isTracked,
+    // `showHidden` = the "Hidden" chip (owner 2026-12-25): off drops hidden groups EXCEPT picked ones (a pick must stay
+    // reachable to untick it); on lists everything. List-only: counts, the HUD and picks never read it.
+    // Runs on a search edit / tab switch / load / open / Hidden toggle only (never per refresh). Internal for the tests.
+    internal static void SettingsFilterGroups(string text, int[] srcIds, string[] srcNames, string[] srcDescs,
+        int[][] srcMembers, bool[] srcHidden, int srcCount, Func<int, bool> isTracked, bool showHidden,
         out int[] ids, out string[] names, out string[] descs, out int[][] members, out bool[] hidden, out int count)
     {
         var q = text?.Trim() ?? "";
@@ -178,7 +183,9 @@ public sealed partial class Plugin
         for (int i = 0; i < srcCount; i++)
         {
             if (q.Length > 0 && srcNames[i].IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            if (GroupAllTracked(srcMembers[i], isTracked)) picked.Add(i);
+            bool isPicked = GroupAllTracked(srcMembers[i], isTracked);
+            if (!showHidden && !isPicked && srcHidden[i]) continue;
+            if (isPicked) picked.Add(i);
             else if (IsRecommendedGroup(srcMembers[i]))   rec.Add(i);
             else                                          rest.Add(i);
         }

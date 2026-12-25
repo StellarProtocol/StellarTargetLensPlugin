@@ -54,6 +54,7 @@ public sealed partial class Plugin : IStellarPlugin
         // key, since "any old key present" is how it tells an existing player from a new install.
         _selCfg    = _services.Config.GetSection("select");
         _selection = TargetEffectSelection.Load(_selCfg, _cfg);
+        _listShowHidden = _cfg.Get<bool>(ListShowHiddenKey, false);   // the picker's "Hidden" chip (Plugin.SelectWindow.cs)
         _targetBuff.Selection = _selection;
 
         InitGameText();               // effect name / description chain + GameText Ready hook (Plugin.GameText.cs)

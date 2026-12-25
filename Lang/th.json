@@ -100,6 +100,7 @@
   "tl.sel.search.debuffs": "ค้นหาดีบัฟ…",
   "tl.sel.search.buffs": "ค้นหาบัฟ…",
   "tl.sel.hidden": "ซ่อน",
+  "tl.sel.hiddenFilter": "ซ่อน",
   "tl.sel.footer": "เลือกไว้ {0}",
   "tl.sel.feedback.clearedDebuffs": "✓ ล้างติ๊กดีบัฟทั้งหมดแล้ว",
   "tl.sel.feedback.clearedBuffs": "✓ ล้างติ๊กบัฟทั้งหมดแล้ว",

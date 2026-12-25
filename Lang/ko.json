@@ -100,6 +100,7 @@
   "tl.sel.search.debuffs": "디버프 검색…",
   "tl.sel.search.buffs": "버프 검색…",
   "tl.sel.hidden": "숨김",
+  "tl.sel.hiddenFilter": "숨김",
   "tl.sel.footer": "{0}개 선택됨",
   "tl.sel.feedback.clearedDebuffs": "✓ 디버프 체크를 모두 해제했습니다",
   "tl.sel.feedback.clearedBuffs": "✓ 버프 체크를 모두 해제했습니다",
