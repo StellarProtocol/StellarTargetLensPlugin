@@ -45,7 +45,7 @@ internal sealed partial class TargetInfoTracker
     private const int AttrMaxHpId           = 11320; // EAttrType.AttrMaxHp
     private const int AttrStunnedId         = 443;   // EAttrType.AttrStunned — current break/stagger gauge
     private const int AttrMaxStunnedId      = 442;   // EAttrType.AttrMaxStunned — break gauge max (>0 = target has one)
-    private const int AttrLevel             = 10000; // EAttrType.AttrLevel — character level (monster support UNVERIFIED → fallback)
+    private const int AttrLevel             = 10000; // EAttrType.AttrLevel — int32! read via ReadAttrInt (monster support UNVERIFIED → fallback)
     private const int AttrMonsterSeasonLevel = 462;  // EAttrType.AttrMonsterSeasonLevel — level fallback for monsters
 
     private readonly IPluginServices _services;
@@ -130,7 +130,9 @@ internal sealed partial class TargetInfoTracker
                 // AttrMonsterSeasonLevel when AttrLevel yields nothing usable. Each read is isolated.
                 try
                 {
-                    level = ReadAttr(targetEnt, _attrLevelBox);
+                    // AttrLevel is int32 (FightAttrTable). A GetAttr<long> on it makes the game ZDebug.LogError
+                    // "arr type err, type=Int64, enum=AttrLevel" WITH a stack trace on every read — a main-thread stall.
+                    level = ReadAttrInt(targetEnt, _attrLevelBox);
                     if (level <= 0) level = ReadAttr(targetEnt, _attrMonSeasonLvlBox);
                 }
                 catch { level = 0; }
@@ -430,7 +432,8 @@ internal sealed partial class TargetInfoTracker
     }
 
     // Same as ReadAttr but closes GetAttr over int — for 32-bit attrs (break/stagger gauge). ZEntity's attr
-    // collection is type-tagged, so a <long> request on an int32 attr returns 0; these must use the int method.
+    // collection is type-tagged, so a <long> request on an int32 attr returns 0 AND makes the game log an
+    // "arr type err" error with a full stack trace (expensive, main thread); these must use the int method.
     private long ReadAttrInt(object ent, object? attrBox)
     {
         if (attrBox == null || _miGetAttrInt == null) return 0;
