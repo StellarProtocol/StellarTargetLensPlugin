@@ -19,18 +19,19 @@ namespace Stellar.TargetLens;
 /// </summary>
 public sealed partial class Plugin
 {
-    // Chip: 20 px tall so it sits inside the 26 px row tile; 124 wide = "Always · Me+Others" in bold 12 (≈ 120 in en),
-    // longer locales ellipsize (house rule 10: a fixed width, a state change never moves the row).
-    private const float PickChipW    = 124f;
+    // Chip: 20 px tall so it sits inside the 26 px row tile; 136 wide → a 124 px label = "Always · Me+Others" in bold 12
+    // (≈ 120 in en); longer combinations / locales ellipsize (house rule 10: fixed width, a state change never moves the row).
+    private const float PickChipW    = 136f;
     private const float PickChipH    = 20f;
     private const float PickChipPadX = 6f;
     private const float PickNeverWashAlpha = 0.30f;   // Never: a red tint over the neutral chip fill
 
-    // Popover: 340 wide → 316 inside the fixed 12 px window padding. Show row = label 64 + 6 + 2 × 112 + 4 = 298;
+    // Popover: 340 wide → 316 inside the fixed 12 px window padding. Show row = label 64 + 6 + 2 × 120 + 4 = 314 (fil
+    // "Hindi kailanman" ≈ 112 bold 13);
     // From row = label 64 + 6 + 3 × 76 + 2 × 4 = 306.
     private const float PopWidth     = 340f;
     private const float PopLabelW    = 64f;
-    private const float PopShowChipW = 112f;
+    private const float PopShowChipW = 120f;
     private const float PopFromChipW = 76f;
 
     private const int PickNeverBit = 8;   // the chip key: (int)EffectFrom | 8 for Never; -1 = not picked
