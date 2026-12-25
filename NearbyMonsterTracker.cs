@@ -40,7 +40,6 @@ internal sealed partial class NearbyMonsterTracker
 
     private const int AttrHpId    = 11310; // EAttrType.AttrHp
     private const int AttrMaxHpId  = 11320; // EAttrType.AttrMaxHp
-    private const int AttrIdId     = 10;    // EAttrType.AttrId — MonsterTable config id (last-ditch, usually 0)
 
     private const int   MaxRows      = 8;    // top-N cap (fixed row pool in the window)
     private const float MaxDistanceM = 60f;  // hide anything beyond ~60 m; unknown distance is excluded entirely
@@ -90,6 +89,7 @@ internal sealed partial class NearbyMonsterTracker
     // Scratch reused across frames so a busy AOI doesn't churn the GC every frame.
     private readonly List<NearbyEntry> _scratch = new();
     private readonly HashSet<long>     _seen    = new();
+    private readonly MonsterNameCache  _nameCache = new();   // uuid → display name ("" = nameless), resolved once per entity
 
     private void Poll()
     {
@@ -102,6 +102,7 @@ internal sealed partial class NearbyMonsterTracker
 
             long localUuid = _services.CombatSnapshot.LocalEntityId.Value;
             if (localUuid == 0) return;
+            _nameCache.SetScope(localUuid);   // local uuid changes on login / char swap / scene change → drop stale names
 
             var mgr = _piEntMgrStaticInstance?.GetValue(null) ?? StellarInterop.GetSingleton(_entMgrType);
             if (mgr == null) return;
@@ -201,7 +202,12 @@ internal sealed partial class NearbyMonsterTracker
             // Resolve the display name + rank (both fully guarded) now that camp+alive passed. Name is also the "is
             // this a real monster" signal: boss-room helper/trigger/sub-part monsters carry HP + a hostile camp but no
             // display name.
-            string name = ResolveMonsterName(ent);
+            // Cached per uuid (incl. the "" nameless result) — a name never changes for the life of an entity.
+            if (!_nameCache.TryGet(uuid, out string name))
+            {
+                name = ResolveMonsterName(ent, out bool definitive);
+                if (definitive) _nameCache.Set(uuid, name);
+            }
             string rank = ResolveRank(ent);
 
             // An unresolved (empty/whitespace) name means a useless nameless row → drop it. The boss and named mobs
@@ -251,72 +257,6 @@ internal sealed partial class NearbyMonsterTracker
         }
     }
 
-    // ── Name resolution (monsters only — CombatLookup carries player names, so it is skipped here) ──
-    // entRow_ bound row → _base.Name is the reliable source; falls back to the MonsterTableBase lookup keyed by the
-    // config id (entRow_.Id → BaseId → AttrId(10)). Every miss degrades to "" then to a "#entId" placeholder.
-    private string ResolveMonsterName(object ent)
-    {
-        try
-        {
-            long baseId = 0;
-            try { baseId = _piBaseId?.GetValue(ent) is int bi ? bi : 0; } catch { baseId = 0; }
-            var (rowId, rowName) = ReadEntConfig(ent);
-            if (!string.IsNullOrEmpty(rowName)) return rowName;
-
-            long attrId  = ReadAttr(ent, _attrIdBox);
-            long configId = rowId > 0 ? rowId : (baseId > 0 ? baseId : attrId);
-            string tblName = ResolveTableName(configId);
-            return string.IsNullOrEmpty(tblName) ? "" : tblName;
-        }
-        catch { return ""; }
-    }
-
-    private (long id, string name) ReadEntConfig(object ent)
-    {
-        if (_fiEntRow == null) return (0, "");
-        try
-        {
-            var cfg = _fiEntRow.GetValue(ent);
-            if (cfg == null) return (0, "");
-            var t = cfg.GetType();
-            if (t != _entRowType)
-            {
-                _entRowType   = t;
-                _piEntRowId   = t.GetProperty("Id", BindingFlags.Public | BindingFlags.Instance);
-                _fiEntRowBase = t.GetField("_base", BindingFlags.NonPublic | BindingFlags.Instance);
-            }
-            long id = _piEntRowId?.GetValue(cfg) is int i ? i : 0;
-            var baseRow = _fiEntRowBase?.GetValue(cfg);
-            string nm = (baseRow != null && _piMonName?.GetValue(baseRow) is string s) ? (s ?? "") : "";
-            return (id, nm);
-        }
-        catch { return (0, ""); }
-    }
-
-    private string ResolveTableName(long configId)
-    {
-        if (configId <= 0 || _miMonGetTable == null || _piMonName == null) return "";
-        try
-        {
-            _monTblObj ??= _miMonGetTable.Invoke(null, new object[] { false });
-            var tableObj = _monTblObj;
-            if (tableObj == null) return "";
-            if (!_monTryGetResolved)
-            {
-                foreach (var m in tableObj.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
-                    if (m.Name == "TryGetValue" && m.GetParameters().Length == 3) { _miMonTryGetValue = m; break; }
-                _monTryGetResolved = true;
-            }
-            if (_miMonTryGetValue == null) return "";
-            var args = new object?[] { (int)configId, null, false };   // errorWhenNotFound = false — a miss must not log
-            bool ok = _miMonTryGetValue.Invoke(tableObj, args) is bool b && b;
-            var row = ok ? args[1] : null;
-            if (row != null && _piMonName.GetValue(row) is string s) return s ?? "";
-            return "";
-        }
-        catch { return ""; }
-    }
-
     // ── Reflection resolve ───────────────────────────────────────────────────────
     private bool          _apiResolved;
     private bool          _apiOk;
@@ -328,7 +268,6 @@ internal sealed partial class NearbyMonsterTracker
     private MethodInfo?   _miGetAttrLong;            // ZEntity.GetAttr<long>(EAttrType, bool)
     private object?       _attrHpBox;
     private object?       _attrMaxHpBox;
-    private object?       _attrIdBox;
     private PropertyInfo? _piIsBoss;
     private PropertyInfo? _piIsElite;
     private PropertyInfo? _piModel;                  // ZEntity.Model
@@ -382,7 +321,6 @@ internal sealed partial class NearbyMonsterTracker
 
             _attrHpBox       = Enum.ToObject(attrEnum, AttrHpId);
             _attrMaxHpBox    = Enum.ToObject(attrEnum, AttrMaxHpId);
-            _attrIdBox       = Enum.ToObject(attrEnum, AttrIdId);
             _attrTargetIdBox = Enum.ToObject(attrEnum, AttrTargetIdId);   // for the current-target highlight read (see .Target.cs)
 
             _piIsBoss  = entType.GetProperty("IsBoss",  pubInst);

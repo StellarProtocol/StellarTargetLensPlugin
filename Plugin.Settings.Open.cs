@@ -96,18 +96,23 @@ public sealed partial class Plugin
     // burst can centre it before the first layout reports one.
     private void OpenSelectEffects()
     {
+        // A fresh open shows the list from the top, re-sorted (last session's picks float up) and rebound — the
+        // VirtualList keeps its scroll while hidden, so it reopened mid-list. One re-filter per open.
+        if (!_selectWindow.IsShown) ReapplySelectFilter();   // Plugin.SelectWindow.cs
         _selectWindow.SetVisible(true);
         _selectWindow.BringToFront();
         (_selectCentre ??= new CentreBurst(_selectWindow, () => _settingsWindow, _services.Framework, SelectWindowHeight)).Start();
     }
 
-    // OnTargetHudUpdate: the help popover re-anchor, both centring bursts and the picker's confirm timeout. Each is a
-    // single compare when idle.
+    // OnTargetHudUpdate: the help popover re-anchor, the three centring bursts, the picker's confirm timeout and the
+    // Item settings window's Esc. Each is a single compare when idle.
     private void TickSettingsUi()
     {
         HelpRepositionTick();
         _settingsCentre?.Tick();
         _selectCentre?.Tick();
         AdvanceUntickConfirm();   // Plugin.SelectWindow.Feedback.cs
+        _itemCentre?.Tick();
+        TickItemWindow();         // Plugin.Item.cs
     }
 }

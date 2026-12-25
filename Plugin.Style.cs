@@ -31,12 +31,14 @@ public sealed partial class Plugin
     private const float PillMinContrast  = 4.5f;    // tinted fills (Neutral) keep 4.5:1 labels
     private const float SolidMinContrast = 3.0f;    // accent text on its own wash / white on a solid accent tile: 3:1
     private const float AccentWashAlpha  = 0.22f;   // "on" chip / ticked row = 22% accent wash
-    private const float FlashWashAlpha   = 0.28f;   // the clicked row's green flash (house rule 13)
-    private const float DangerWashAlpha  = 0.18f;   // a row the HUD HIDES ("All except ticked" picker mode)
+    private const float RowWashAlpha     = 0.16f;   // picked picker row = 16% wash of its tab's colour (CooldownBar)
     private const float HoverMix         = 0.10f;   // hover = 10% MenuText over the fill
 
     private static readonly ColorRgba Transparent = new(0f, 0f, 0f, 0f);
     private static readonly ColorRgba White       = new(1f, 1f, 1f, 1f);
+    // Select Effects tab colours — CooldownBar's kind colours (fixed semantic, like its bar tiles): debuff red, buff green.
+    private static readonly ColorRgba DebuffCol   = new(1.00f, 0.35f, 0.35f, 1f);   // #FF5959
+    private static readonly ColorRgba BuffCol     = new(0.35f, 1.00f, 0.50f, 1f);   // #59FF80
 
     private IThemeColors Menu => _services.Theme.Colors;
 
@@ -168,6 +170,15 @@ public sealed partial class Plugin
 
     private HudElement NeutralButton(Func<string> label, Action onClick, float width, Func<bool>? enabled = null) =>
         PillButton(label, NeutralFill, NeutralText, onClick, width, enabled);
+
+    // Primary (the main action, solid accent): label WHITE when white reaches 3:1 on the accent, else near-black #1F1F1F
+    // (≥ 4.5:1) — the house solid-fill label rule (a mid-grey "darkened white" reads as disabled).
+    private static readonly ColorRgba NearBlack = new(0x1F / 255f, 0x1F / 255f, 0x1F / 255f, 1f);
+    private ColorRgba PrimaryText()
+        => ContrastRatio(Luminance(White), Luminance(AccentColor())) >= SolidMinContrast ? White : NearBlack;
+
+    private HudElement PrimaryButton(Func<string> label, Action onClick, float width, Func<bool>? enabled = null) =>
+        PillButton(label, AccentColor, PrimaryText, onClick, width, enabled);
 
     private HudElement CautionButton(Func<string> label, Action onClick, float width, Func<bool>? enabled = null) =>
         PillButton(label, CautionFill, CautionText, onClick, width, enabled);

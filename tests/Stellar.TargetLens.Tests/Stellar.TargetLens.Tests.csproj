@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unit tests for the Unity-free Target Effects visibility model + its v2 migration (TargetEffectSelection*.cs).
+       Mirrors StellarCooldownBarPlugin/tests. Run with the deploy dirs overridden so the referenced plugin build never
+       copies into the game:  dotnet test -p:GamePluginDir=<scratch>/ -p:PluginDeployDir=<scratch>/ -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable><ImplicitUsings>disable</ImplicitUsings><LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable><NoWarn>CS8632;CS8765</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="Stellar.Plugin.InteropRefs" Version="2.34.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Stellar.TargetLens.csproj" />
+  </ItemGroup>
+</Project>

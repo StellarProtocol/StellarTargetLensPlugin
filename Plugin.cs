@@ -48,13 +48,16 @@ public sealed partial class Plugin : IStellarPlugin
         _bossDbm    = new BossDbmTracker(_services);   // global DBM boss-skill list (not tied to the current target)
         _nearby     = new NearbyMonsterTracker(_services);   // nearby-monster enumeration for the Nearby Monsters overlay
 
-        // User effect-selection (which buffs/debuffs appear on the HUD), persisted in its own config section and
-        // pushed into the tracker so RebuildLists honours it. Registered as a picker window below.
+        // Target Effects visibility model (Show all / Show hidden per type, global FROM + Hide permanent, Always / Never
+        // picks), persisted in the "select" section (+ the FROM / Hide permanent keys in "settings"). Load runs the
+        // one-time v2 migration from the old Include/Exclude model FIRST — before anything below can write a settings
+        // key, since "any old key present" is how it tells an existing player from a new install.
         _selCfg    = _services.Config.GetSection("select");
-        _selection = TargetEffectSelection.Load(_selCfg);
+        _selection = TargetEffectSelection.Load(_selCfg, _cfg);
+        _listShowHidden = _cfg.Get<bool>(ListShowHiddenKey, false);   // the picker's "Hidden" chip (Plugin.SelectWindow.cs)
         _targetBuff.Selection = _selection;
 
-        InitGameText();               // English effect names / descriptions from the framework (Plugin.GameText.cs)
+        InitGameText();               // effect name / description chain + GameText Ready hook (Plugin.GameText.cs)
         RegisterTargetHud();          // top-right auto-showing combat-target overlay (reuses the two trackers above)
         RegisterTargetHudTooltip();   // click-to-info tooltip for the HUD's buff/debuff tiles
         LoadOverlayBg();              // per-overlay background opacity for the five Crest overlays (Plugin.Crest.cs)
@@ -65,19 +68,8 @@ public sealed partial class Plugin : IStellarPlugin
         RegisterNearbyWindow();       // standalone nearby-monster list (name + HP bar + distance, auto-shows near monsters)
         _services.Framework.Update += OnTargetHudUpdate;
 
-        // Load the three per-source caster filters and push them into the tracker, then register the settings window
-        // + launcher tile (needs _targetBuff / _targetHudWindow, which the calls above have now built). Defaults are
-        // all true → show everything, reproducing the prior default (old "only mine" filter shipped OFF).
-        _showMine    = _cfg.Get<bool>("show_mine",    true);
-        _showOthers  = _cfg.Get<bool>("show_others",  true);
-        _showMonster = _cfg.Get<bool>("show_monster", true);
-        _targetBuff.ShowMine    = _showMine;
-        _targetBuff.ShowOthers  = _showOthers;
-        _targetBuff.ShowMonster = _showMonster;
-        _showHidden            = _cfg.Get<bool>("show_hidden", true);    // default ON: show hidden buffs out of the box
-        _targetBuff.ShowHidden = _showHidden;
-        _hidePermanent            = _cfg.Get<bool>("hide_permanent", true);   // default ON: permanent/no-timer effects hidden
-        _targetBuff.HidePermanent = _hidePermanent;
+        // Register the settings window + launcher tile (needs _targetBuff / _targetHudWindow, which the calls above have
+        // now built). The FROM / Hide permanent / Show all filters were loaded into _selection above.
         RegisterSettings();
         RegisterSelectWindow();   // effect picker opened from the settings window's "Select effects…" button
 

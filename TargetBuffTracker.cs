@@ -28,6 +28,7 @@ public sealed class TargetBuffRow
     public string SkillName = "";    // resolved source skill name; "" = unknown
     internal int  BuffType = -1;     // 0=Debuff 1=Gain 2=GainRecovery 3=Item; -1 unknown
     internal long ArrivalSeq;        // first-seen order; stable render position (CooldownBar-style)
+    internal bool Hidden;            // in the game's full list but NOT its display-filtered "showed" list (set per refresh)
     internal long CreateTime;        // ms; re-snap trigger (see Buff-Tracking.md §7)
     internal long  SnapTick;
     internal float SnapRemain;
@@ -55,27 +56,14 @@ internal sealed class TargetBuffTracker
     // Combined buffs + debuffs (the compact Target HUD renders this single merged list).
     public IReadOnlyList<TargetBuffRow> All     => _all;
 
-    // Three independent per-source-category filters (default ALL true = show everything). Each row is classified by
-    // its caster (FireUuid) into exactly one of Mine / Other / MonsterOrUnknown (see Category); a row is kept only
-    // when its category's toggle is on. All-true is a fast path that skips classification (see RebuildLists).
-    public bool ShowMine    { get; set; } = true;   // effects the local player applied
-    public bool ShowOthers  { get; set; } = true;   // effects a third party (not me, not the target) applied
-    public bool ShowMonster { get; set; } = true;   // the target's own self-applied effects + unknown-source (0)
-
-    // When true, iterate the FULL unfiltered buff list (pBuffList_/buffList_) so internal/no-icon buffs appear;
-    // when false (default), iterate the game's display-filtered "showed" list (pShowedBuffList_/showedBuffList_).
-    // Set from Plugin on load and whenever the "Show hidden effects" toggle changes.
-    public bool ShowHidden { get; set; }
-
-    // When true (default), drop permanent / no-timer effects (Duration <= 0 ms, i.e. ComputeSnapRemain returns -1)
-    // from both display styles — they'd otherwise render with a blank countdown forever. Set from Plugin on load and
-    // whenever the "Hide permanent target buffs" toggle changes. (Timed effects near 0s are already dropped by the
-    // render-time expiry guard, so this only covers the truly permanent case.)
-    public bool HidePermanent = true;
-
-    // User's per-effect show/hide selection (buffs + debuffs, each with an include-only/exclude mode). When set,
-    // RebuildLists skips rows the selection hides. Null (unset) shows everything (default until wired in).
-    public TargetEffectSelection? Selection { get; set; }
+    // The Target Effects visibility model (Show all / Show hidden per type, the global FROM filter + Hide permanent for
+    // the automatic part, and the per-effect Always / Never picks). RebuildLists asks it about every row (O(1) each).
+    // It also decides which game list is read: the FULL unfiltered list (pBuffList_/buffList_) when hidden effects may
+    // show (a type's Show hidden, or any Always pick — picks show hidden or not), else the display-filtered "showed"
+    // list (pShowedBuffList_/showedBuffList_). When a full read must still tell hidden effects apart, the showed list's
+    // uuids are collected too (row.Hidden = not in it). Replaced by the Plugin right after construction.
+    public TargetEffectSelection Selection { get; set; } = new();
+    private readonly HashSet<int> _showedUuids = new();
 
     public TargetBuffTracker(IPluginServices services, TargetInfoTracker info)
     {
@@ -126,7 +114,13 @@ internal sealed class TargetBuffTracker
         if (buffComp != null)
         {
             if (!_showedResolved) ResolveShowedList(buffComp);
-            var list = ActiveList?.GetValue(buffComp);
+            var sel = Selection;
+            bool full = sel.NeedsFullList;
+            // Hidden = in the full list but not the showed one. Only worth a second walk when a full read is needed AND
+            // some type still filters its hidden effects out of the automatic part.
+            bool flagHidden = full && sel.NeedsHiddenFlag && !ReferenceEquals(_piFullList, _piShowedList);
+            if (flagHidden) CollectShowedUuids(buffComp);
+            var list = (full ? _piFullList : _piShowedList)?.GetValue(buffComp);
             if (list != null)
             {
                 foreach (var item in IterList(list))
@@ -142,7 +136,7 @@ internal sealed class TargetBuffTracker
                     long durMs    = (long)(_piItemDuration?.GetValue(item) ?? 0L);
                     long createMs = (long)(_piItemCreate?.GetValue(item)   ?? 0L);
                     long fire     = (long)(_piItemFire?.GetValue(item)     ?? 0L);
-                    Upsert(u, baseId, layer, durMs, createMs, fire);
+                    Upsert(u, baseId, layer, durMs, createMs, fire, flagHidden && !_showedUuids.Contains(u));
                 }
             }
         }
@@ -167,7 +161,7 @@ internal sealed class TargetBuffTracker
                     int   layer  = (int)(_piClientLayer?.GetValue(item)   ?? 1);
                     float maxL   = (float)(_piClientMaxLife?.GetValue(item) ?? 0f);
                     long  durMs  = maxL > 0f ? (long)(maxL * 1000f) : 0L;
-                    Upsert(u, buffId, layer, durMs, 0L, 0L);   // ClientBuffComp has no FireUuid → caster unknown (0)
+                    Upsert(u, buffId, layer, durMs, 0L, 0L, false);   // no FireUuid → caster unknown (0); no hidden variant
                 }
             }
         }
@@ -181,7 +175,7 @@ internal sealed class TargetBuffTracker
         RebuildLists();
     }
 
-    private void Upsert(int uuid, int baseId, int layer, long durMs, long createMs, long fireUuid)
+    private void Upsert(int uuid, int baseId, int layer, long durMs, long createMs, long fireUuid, bool hidden)
     {
         bool isNew = !_persist.TryGetValue(uuid, out var row);
         BuffTrackPatch.LookupBuff(baseId, out var nm, out var bt, out var tableSkill);
@@ -196,7 +190,7 @@ internal sealed class TargetBuffTracker
         {
             row ??= new TargetBuffRow();
             row.BaseId     = baseId;
-            row.Name       = string.IsNullOrEmpty(nm) ? $"#{baseId}" : nm;
+            row.Name       = nm;         // raw live name; "" for a hidden buff — the label chain (ResolveEffectLabel) fills it
             row.BuffType   = bt;
             row.FireUuid   = fireUuid;   // caster; constant for a given buff instance
             row.ArrivalSeq = _arrivalSeq++;   // a reinit is effectively a new effect → take a fresh render position
@@ -216,6 +210,7 @@ internal sealed class TargetBuffTracker
             if (s2 > 0) { row.SkillId = s2; row.SkillName = BuffTrackPatch.LookupSkillName(s2); }
         }
         row!.Layer = layer;
+        row.Hidden = hidden;
         bool createChanged = row.CreateTime != createMs;
         if (reinit || row.Duration != durMs || createChanged)
         {
@@ -250,8 +245,7 @@ internal sealed class TargetBuffTracker
     // Source category for a row, classified by caster (FireUuid). Order matters: Mine → MonsterOrUnknown → Other,
     // each row is exactly one. localUuid/targetUuid may be 0 (unresolved) — a 0 id simply never matches, and an
     // otherwise-unclassifiable row falls to Other, so classification never throws and never hides on its own.
-    private enum EffectSource { Mine, Other, MonsterOrUnknown }
-
+    // (EffectSource lives in TargetEffectSelection.cs — the visibility model keys on it.)
     private static EffectSource Category(long fire, long localUuid, long targetUuid)
     {
         // Mine: strict uuid match OR roleId (>>16) fallback — a self-source uuid can differ from the entity uuid in
@@ -267,28 +261,19 @@ internal sealed class TargetBuffTracker
     private void RebuildLists()
     {
         _buffs.Clear(); _debuffs.Clear(); _all.Clear();
-        // Per-category source filter. Fast path: all three on → show everything, skip classification entirely.
-        // Otherwise classify each row and keep it only when its category's toggle is on. Fully guarded: unresolved
-        // ids (localUuid/targetUuid == 0) just fail their equality checks; rows fall to "Other" rather than vanish.
-        bool filter = !(ShowMine && ShowOthers && ShowMonster);
-        long localUuid  = filter ? _services.CombatSnapshot.LocalEntityId.Value : 0L;
-        long targetUuid = filter ? _info.LastTargetUuid : 0L;
+        // Every row is classified (a few compares) because a picked effect's own From needs its source even when the
+        // global FROM filter is all on. Fully guarded: unresolved ids (localUuid/targetUuid == 0) just fail their
+        // equality checks; rows fall to "Other" rather than vanish. The decision itself is the model's ShouldShow:
+        // one dictionary lookup per row, no allocation.
+        var  sel        = Selection;
+        long localUuid  = _services.CombatSnapshot.LocalEntityId.Value;
+        long targetUuid = _info.LastTargetUuid;
         foreach (var row in _persist.Values)
         {
             if (row.Duration > 0 && row.RemainSec < 0.05f) continue;  // render-time expiry guard
-            if (HidePermanent && row.Duration <= 0) continue;         // hide permanent / no-timer effects (blank countdown)
-            if (filter)
-            {
-                var cat = Category(row.FireUuid, localUuid, targetUuid);
-                bool keep = cat switch
-                {
-                    EffectSource.Mine             => ShowMine,
-                    EffectSource.MonsterOrUnknown => ShowMonster,
-                    _                             => ShowOthers,
-                };
-                if (!keep) continue;
-            }
-            if (Selection != null && !Selection.ShouldShow(row.BaseId, row.BuffType == 0)) continue;  // user hid this effect
+            var cat = Category(row.FireUuid, localUuid, targetUuid);
+            // Permanent = no timer (Duration <= 0 ms): Hide permanent drops those from the automatic part only.
+            if (!sel.ShouldShow(row.BaseId, row.BuffType == 0, cat, row.Hidden, row.Duration <= 0)) continue;
             if (row.BuffType == 0) _debuffs.Add(row);
             else                   _buffs.Add(row);                    // type 1/2 and unknown → Buffs
             _all.Add(row);                                             // combined list for the compact HUD
@@ -332,10 +317,10 @@ internal sealed class TargetBuffTracker
     // server-time observation — the same "0 = unavailable" contract the caller already sanity-gates for.
 
     private bool          _showedResolved;
-    private PropertyInfo? _piFullList;     // pBuffList_ / buffList_        — unfiltered  (ShowHidden ON)
-    private PropertyInfo? _piShowedList;   // pShowedBuffList_ / showedBuffList_ — display-filtered (ShowHidden OFF)
+    private PropertyInfo? _piFullList;     // pBuffList_ / buffList_        — unfiltered  (Selection.NeedsFullList)
+    private PropertyInfo? _piShowedList;   // pShowedBuffList_ / showedBuffList_ — display-filtered (otherwise)
 
-    // Resolve BOTH list sources once; ActiveList picks between them at read-time by the ShowHidden flag.
+    // Resolve BOTH list sources once; Refresh picks between them at read-time (Selection.NeedsFullList).
     private void ResolveShowedList(object comp)
     {
         _showedResolved = true;
@@ -354,8 +339,23 @@ internal sealed class TargetBuffTracker
         _services.Log.Info($"[TargetBuff] lists: full={_piFullList?.Name ?? "not found"} showed={_piShowedList?.Name ?? "not found"}");
     }
 
-    // The buff list to iterate this frame: full (unfiltered) when ShowHidden, else the display-filtered showed list.
-    private PropertyInfo? ActiveList => ShowHidden ? _piFullList : _piShowedList;
+    // The uuids in the game's display-filtered list, so a full-list read can flag the rest as hidden (row.Hidden). Only
+    // runs while Selection.NeedsFullList && NeedsHiddenFlag; reads one property per item (same BuffItem type as the
+    // full list, so the cached uuid PropertyInfo serves both).
+    private void CollectShowedUuids(object buffComp)
+    {
+        _showedUuids.Clear();
+        var list = _piShowedList?.GetValue(buffComp);
+        if (list == null) return;
+        foreach (var item in IterList(list))
+        {
+            if (item == null) continue;
+            if (!_itemResolved) ResolveBuffItemFields(item);
+            if (_piItemUuid == null) return;
+            int u = (int)(_piItemUuid.GetValue(item) ?? 0);
+            if (u != 0) _showedUuids.Add(u);
+        }
+    }
 
     private bool          _itemResolved;
     private PropertyInfo? _piItemUuid;

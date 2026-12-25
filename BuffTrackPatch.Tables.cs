@@ -51,6 +51,15 @@ internal static partial class BuffTrackPatch
         name = nm; buffType = bt ?? -1; skillId = sid;
     }
 
+    // True once BuffTableBase answers row lookups (LookupBuff can tell "no such row" from "no table yet"). An earlier
+    // resolve that found no table instance (asked too early) is retried here — the caller throttles (≤1 Hz), since a
+    // retry re-scans the table type's methods.
+    internal static bool BuffTableReady()
+    {
+        if (!_tableReflResolved || (_buffTableInst == null && _miGetBuffTable != null)) ResolveBuffTable();
+        return _miGetBuffRow != null && _buffTableInst != null;
+    }
+
     // Resolves a skill table id to its display name (same cached SkillTableBase reflection the local path uses).
     internal static string LookupSkillName(int skillId) => GetSkillName(skillId);
 

@@ -73,18 +73,19 @@ public sealed partial class Plugin
     // hover. The chip keeps showing its value — a recessed row still tells you what's saved.
     private const float ChipHeight = 24f;
 
+    // `height` (default the 24 px chip): the picker's "Hidden" filter chip passes 28 to match the search field beside it.
     private HudElement ChipShell(HudElement label, Func<ColorRgba> fill, HoverFlag hover, Action onClick, float width,
-        Func<bool> en)
+        Func<bool> en, float height = ChipHeight)
         => new BubbleElement(new SelectableElement(
             new RowElement(new HudElement[]
             {
-                new SpacerElement(0f, ChipHeight),   // height strut = the side (house rule 4: no stacked spacers)
+                new SpacerElement(0f, height),   // height strut = the side (house rule 4: no stacked spacers)
                 label,
             }, Gap: 0.01f, Justify: RowJustify.Center),
             OnClick: () => { if (en()) onClick(); }) { Bare = true, OnHover = over => hover.On = over })
         {
             FillColorFn = () => Fade(!en() ? DisabledFill(PanelColor()) : hover.On ? HoverFill(fill()) : fill()),
-            CornerRadius = RoundRadius(ChipHeight), PaddingX = 0f, PaddingY = 0f, MaxWidth = width,
+            CornerRadius = RoundRadius(height), PaddingX = 0f, PaddingY = 0f, MaxWidth = width,
         };
 
     private ColorRgba ChipOnFill() => Over(AccentColor() with { A = AccentWashAlpha }, PanelColor());
@@ -145,23 +146,24 @@ public sealed partial class Plugin
     // Viewport height that shows exactly `rows` rows: the last row's 2 px gap falls outside, so the list ends on a tile.
     private static float ListHeight(int rows) => rows * ListRowPitch - ListRowGap;
 
-    // ── round icon button ─────────────────────────────────────────────────────────────────────────────────────────
-    // A 28 × 28 circle (Neutral fill, lighter on hover) around a Bare selectable with a centred PLAIN glyph ("✕" can draw
-    // blank in bold). Exactly its side: one Row[28 px strut, a 28 px-wide glyph box] (house rule 4). StatInspector port.
+    // ── round ✕ clear button ──────────────────────────────────────────────────────────────────────────────────────
+    // CooldownBar's search clear: a 28 × 28 circle, clear at rest with a muted PLAIN "✕" ("✕" can draw blank in bold); on
+    // hover a red wash (Danger @22 %) with a lighter red glyph. Exactly its side: one Row[28 px strut, a 28 px-wide glyph
+    // box] (house rule 4). Rest fill is an explicit transparent: a null FillColorFn would draw the bubble's default blob.
     private const float IconButtonSize = 28f;
 
-    private HudElement IconButton(Func<string> glyph, Action onClick)
+    private HudElement ClearButton(Action onClick)
     {
         var hover = new HoverFlag();
         return new BubbleElement(new SelectableElement(new RowElement(new HudElement[]
             {
                 new SpacerElement(0f, IconButtonSize),
-                new TextElement(glyph, Color: () => hover.On ? NeutralText() : MutedText(), Width: IconButtonSize,
-                    Align: TextAlign.Center, NoWrap: true),
+                new TextElement(() => "✕", Color: () => hover.On ? Mix(DangerColor(), White, 0.35f) : MutedText(),
+                    Width: IconButtonSize, Align: TextAlign.Center, NoWrap: true),
             }, Gap: 0.01f, Justify: RowJustify.Center),
             OnClick: onClick) { Bare = true, OnHover = over => hover.On = over })
         {
-            FillColorFn = () => Fade(hover.On ? HoverFill(NeutralFill()) : NeutralFill()),
+            FillColorFn = () => hover.On ? Fade(DangerColor() with { A = AccentWashAlpha }) : Transparent,
             CornerRadius = RoundRadius(IconButtonSize), PaddingX = 0f, PaddingY = 0f,
         };
     }

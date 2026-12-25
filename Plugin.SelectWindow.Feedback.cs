@@ -5,19 +5,16 @@ using Stellar.Abstractions.Services;
 namespace Stellar.TargetLens;
 
 /// <summary>
-/// Effect-picker feedback (house rule 13 — every click answers where you clicked) and the footer (StatInspector
-/// Plugin.Settings.Feedback.cs port). A row click flashes that group green with bold "Added" / "Removed" for
-/// <see cref="SelFlashDurS"/> — keyed by the group's member array (its identity; the filter re-uses the same arrays) +
-/// time, so a scroll, a re-filter or a re-bind keeps the flash on the right row — and puts "✓ Added “x” · N ticked" in
-/// the footer for <see cref="SelFooterNoteDurS"/> (otherwise "N ticked"). The footer's Caution "Untick all" pill
-/// (recessed while nothing is ticked) swaps the footer for an inline confirm: bold "Untick all N debuffs?" + a muted
-/// consequence line (worded per mode) + [Untick all] [Cancel]; unanswered, it falls back after
+/// Effect-picker footer (StatInspector Plugin.Settings.Feedback.cs port): "N ticked", or for
+/// <see cref="SelFooterNoteDurS"/> after an "Untick all" its result line. A row tick / untick has no flash or footer
+/// echo any more — the row's where-chip appearing or going is the feedback (owner 2026-12-25). The footer's Caution
+/// "Untick all" pill (recessed while nothing is ticked) swaps the footer for an inline confirm: bold "Untick all N
+/// debuffs?" + a muted consequence line (worded per mode) + [Untick all] [Cancel]; unanswered, it falls back after
 /// <see cref="SelConfirmDurS"/>. The confirm is taller than the footer: the flexible list above gives up the difference,
 /// so the window never changes height (Plugin.SelectWindow.cs sizing note).
 /// </summary>
 public sealed partial class Plugin
 {
-    private const float SelFlashDurS      = 1.0f;
     private const float SelFooterNoteDurS = 3.0f;
     private const float SelConfirmDurS    = 4.0f;
     // Pill label boxes = the longest label in any shipped locale (bold 13; id "Hapus centang" ≈ 92, fil "Kanselahin"
@@ -29,10 +26,7 @@ public sealed partial class Plugin
     private const float ConfirmQuestionH    = 18f;
     private const float ConfirmConsequenceH = 36f;
 
-    private int[]? _selFlashMembers;
-    private float  _selFlashAt;
-    private bool   _selFlashAdded;
-    private string _selFooterNote = string.Empty;   // composed once per click (not per refresh)
+    private string _selFooterNote = string.Empty;   // composed once per "Untick all" (not per refresh)
     private float  _selFooterNoteAt = float.NegativeInfinity;
     private float  _untickConfirmAt = -1f;          // ≥ 0 while the inline "Untick all" confirm is showing
 
@@ -73,37 +67,13 @@ public sealed partial class Plugin
     private string UntickQuestion() => _selConfirmFmt.Get(
         _loc.T(_activeTab == 0 ? "tl.sel.confirm.debuffs" : "tl.sel.confirm.buffs"), SelActiveTicked);
 
-    // What the HUD does once nothing is ticked depends on the mode: "Only the ticked ones" → it shows none of this
-    // kind; "All except ticked" → nothing is hidden any more.
-    private string UntickConsequence() => _loc.T(SelExcludeMode
-        ? (_activeTab == 0 ? "tl.sel.consequence.exceptDebuffs" : "tl.sel.consequence.exceptBuffs")
-        : (_activeTab == 0 ? "tl.sel.consequence.onlyDebuffs"   : "tl.sel.consequence.onlyBuffs"));
-
-    // ── row flash ─────────────────────────────────────────────────────────────────────────────────────────────────
-    private bool SlotFlashing(int slot)
-    {
-        var m = _selFlashMembers;
-        return m != null && ReferenceEquals(m, SlotMembers(slot)) && _services.Framework.TimeNow - _selFlashAt < SelFlashDurS;
-    }
-
-    private string SelFlashLabel() => _loc.T(_selFlashAdded ? "tl.sel.added" : "tl.sel.removed");
-
-    // The green word sits on the green-washed tile; keep it readable on the Light theme too.
-    private ColorRgba SelFlashTextColor()
-        => EnsureContrast(SuccessColor(), Over(SuccessColor() with { A = FlashWashAlpha }, TileColor()), SolidMinContrast);
+    // What the HUD does once nothing of this type is picked depends on its "Show all" switch: on → the automatic part
+    // decides (no Always / Never exceptions left); off → it shows none of this type.
+    private string UntickConsequence() => _loc.T(_activeTab == 0
+        ? (_selection.ShowAllDebuffs ? "tl.sel.consequence.autoDebuffs" : "tl.sel.consequence.noneDebuffs")
+        : (_selection.ShowAllBuffs   ? "tl.sel.consequence.autoBuffs"   : "tl.sel.consequence.noneBuffs"));
 
     // ── events ────────────────────────────────────────────────────────────────────────────────────────────────────
-    private void OnEffectToggled(int[] members, string name, bool added)
-    {
-        var now = _services.Framework.TimeNow;
-        _selFlashMembers = members;
-        _selFlashAt = now;
-        _selFlashAdded = added;
-        _selFooterNote = _loc.TFormat(added ? "tl.sel.feedback.added" : "tl.sel.feedback.removed", name, SelActiveTicked);
-        _selFooterNoteAt = now;
-        _untickConfirmAt = -1f;   // any other action dismisses a pending confirm
-    }
-
     private void BeginUntickAll()
     {
         if (SelActiveTicked == 0) return;
@@ -118,12 +88,10 @@ public sealed partial class Plugin
     {
         _untickConfirmAt = -1f;
         bool debuffs = _activeTab == 0;
-        if (debuffs) _selection.ClearDebuffs();
-        else         _selection.ClearBuffs();
+        _selection.ClearPicks(debuffs);
         _selection.Save(_selCfg);
         if (debuffs) ApplyDebuffTabFilter(_dtFilter);   // also bumps _selVersion → counts + row caches recompute
         else         ApplyBuffTabFilter(_btFilter);
-        _selFlashMembers = null;
         _selFooterNote = _loc.T(debuffs ? "tl.sel.feedback.clearedDebuffs" : "tl.sel.feedback.clearedBuffs");
         _selFooterNoteAt = _services.Framework.TimeNow;
     }

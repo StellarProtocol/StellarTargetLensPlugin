@@ -51,12 +51,11 @@ public sealed partial class Plugin
     //   4. fallback → the buff's own icon.
     // LoadImagineIcon is tried DIRECTLY on the source skill (it misses leveled imagine cast ids when gated on
     // GetImagineForSkill); fall through on null so an effect whose skill icon doesn't load still shows its buff icon.
-    // Display-name priority: manual override → English game text (fw GameText) → tracker's live (Chinese) name.
+    // Display name: the shared chain in Plugin.GameText.cs (override → game's live client-language name → English game
+    // text → "Buff <id>"). r.Name is the tracker's raw live name ("" for a hidden buff), or a layout-example sample name.
     private string ResolveEffectName(TargetBuffRow r)
     {
-        if (EffectOverrides.TryGetValue(r.BaseId, out var ov) && !string.IsNullOrEmpty(ov.Name)) return ov.Name;
-        if (GameTextName(r.BaseId) is { Length: > 0 } tn) return tn;
-        return r.Name ?? "";
+        return ResolveEffectLabel(r.BaseId, r.Name);
     }
 
     private object? ResolveEffectIcon(TargetBuffRow r, out UvRect uv)
