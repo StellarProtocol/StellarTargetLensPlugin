@@ -196,7 +196,7 @@ internal sealed class TargetBuffTracker
         {
             row ??= new TargetBuffRow();
             row.BaseId     = baseId;
-            row.Name       = string.IsNullOrEmpty(nm) ? $"#{baseId}" : nm;
+            row.Name       = nm;         // raw live name; "" for a hidden buff — the label chain (ResolveEffectLabel) fills it
             row.BuffType   = bt;
             row.FireUuid   = fireUuid;   // caster; constant for a given buff instance
             row.ArrivalSeq = _arrivalSeq++;   // a reinit is effectively a new effect → take a fresh render position

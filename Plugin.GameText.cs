@@ -3,15 +3,19 @@ using Stellar.Abstractions.Services;
 
 namespace Stellar.TargetLens;
 
-// English effect names / descriptions from the framework's shared game-text table (IPluginServices.GameText, fw ≥2.33)
-// — replaces TargetLens's own 8.6 MB BuffTable.json + its loader (issue #8). The table loads lazily in the background;
-// every lookup is O(1) and allocation-free, and returns null until it is ready (callers then fall back to the game's
-// own name, exactly as before when an id was missing). The game's live text is Chinese, so — as with the old JSON —
-// the English name wins over it; ResolveDisplayName is NOT used because it prefers the game's name first.
+// Effect name / description resolution shared by EVERY surface (List rows, effect tooltip, Select Effects picker), so
+// they all show the SAME label — and the same one as CooldownBar (EffectText.ResolveLabel). The translated fallback text
+// comes from the framework's shared game-text table (IPluginServices.GameText, fw ≥2.33), which replaced TargetLens's
+// own 8.6 MB BuffTable.json (issue #8).
+//
+// Order (Buff-Tracking.md "LIVE readback 2026-12-25"): the game's live BuffTableBase.Name is already in the CLIENT's
+// language (SEA = English, JP client = Japanese), so it must WIN — putting the English game-text name first showed
+// English on the JP client while the game's own UI shows Japanese. A hidden buff's live Name is EMPTY at runtime (the
+// 气刃突刺计数 filler exists only in extracted tables), and only those fall through to the English (design) name.
 //
 // Ready (raised once per handler on the main thread, also when subscribed after the load) invalidates what was
 // resolved early: the Select Effects table (names are its grouping keys) and the List window's per-slot name cache.
-// HUD tile labels and the tooltip resolve on demand, so they pick the names up on the next refresh by themselves.
+// The tooltip resolves on each open, so it picks the names up by itself.
 public sealed partial class Plugin
 {
     private void InitGameText()
@@ -32,14 +36,27 @@ public sealed partial class Plugin
         Array.Clear(_blNameRow, 0, _blNameRow.Length);           // List window: re-resolve each slot's name
     }
 
-    // Label: the English name, else the English design label (rows with no real name); null = not known / not ready.
-    private string? GameTextName(int buffId)
+    // Label: manual override (EffectOverrides) → the game's live name (client language) unless empty / the unnamed
+    // filler → the framework chain (English name → English design name) → "Buff <id>". Called on a cache miss / once per
+    // table row only (never per frame); allocates only on the "Buff <id>" fallback.
+    private string ResolveEffectLabel(int baseId, string? gameName)
     {
-        var t = _services.GameText;
-        var n = t.GetName(GameTextKind.Buff, buffId);
-        return !string.IsNullOrEmpty(n) ? n : t.GetDesignName(GameTextKind.Buff, buffId);
+        if (EffectOverrides.TryGetValue(baseId, out var ov) && !string.IsNullOrEmpty(ov.Name)) return ov.Name;
+        var gt = _services.GameText;
+        if (!string.IsNullOrEmpty(gameName) && !gt.IsPlaceholderName(gameName)) return gameName!;
+        // Up to fw 2.42 ResolveDisplayName's last resort is the raw game name EVEN when it is the filler (a row its table
+        // lacks, e.g. a Season-4-only hidden buff), so re-check the result; 2.43+ answers "Buff <id>" itself.
+        string label = gt.ResolveDisplayName(GameTextKind.Buff, baseId, gameName, out _) ?? "";
+        return label.Length == 0 || gt.IsPlaceholderName(label) ? "Buff " + baseId : label;
     }
 
-    // Tooltip text: the English description (or design note); null = not known / not ready.
-    private string? GameTextDescription(int buffId) => _services.GameText.GetDescription(GameTextKind.Buff, buffId);
+    // Description: the game's own description (client language) wins when present; else the English description /
+    // design note; the unnamed filler (hidden rows carry it as Desc in extracted data) counts as "not present".
+    private string ResolveEffectDescription(int baseId, string? gameDesc)
+    {
+        var gt = _services.GameText;
+        if (!string.IsNullOrEmpty(gameDesc) && !gt.IsPlaceholderName(gameDesc)) return gameDesc!;
+        var d = gt.GetDescription(GameTextKind.Buff, baseId);
+        return string.IsNullOrEmpty(d) || gt.IsPlaceholderName(d) ? "" : d!;
+    }
 }

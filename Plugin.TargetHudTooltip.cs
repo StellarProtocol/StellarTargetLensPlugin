@@ -88,15 +88,10 @@ public sealed partial class Plugin
             return;
         }
         var info = _services.GameData.Combat.GetBuff(r.BaseId);
-        var trName = GameTextName(r.BaseId);
-        var trDesc = GameTextDescription(r.BaseId);
-        // Name priority: manual override (see EffectOverrides) → English game text (fw GameText) → game data → tracker.
-        if (EffectOverrides.TryGetValue(r.BaseId, out var ov) && !string.IsNullOrEmpty(ov.Name)) _tipName = ov.Name;
-        else if (!string.IsNullOrEmpty(trName)) _tipName = StripTags(trName);
-        else _tipName = StripTags(info?.Name);
-        if (string.IsNullOrEmpty(_tipName)) _tipName = StripTags(r.Name);
-        // Description priority: English game text → game data.
-        _tipDesc = !string.IsNullOrEmpty(trDesc) ? StripTags(trDesc) : StripTags(info?.Description);
+        // Same label + description chain as the List rows and the picker (Plugin.GameText.cs): the game's own
+        // client-language text first, English game text only for rows the game leaves unnamed / undescribed.
+        _tipName = StripTags(ResolveEffectName(r));
+        _tipDesc = StripTags(ResolveEffectDescription(r.BaseId, info?.Description));
         // Localized "Source: {0}" (Rule 10). Built once per click, not per frame.
         _tipSource = string.IsNullOrEmpty(r.SkillName) ? "" : string.Format(_loc.T("tl.tip.source"), r.SkillName);
         _tipTex      = EffectIcon(r, 36f, out _tipUv);   // this row's icon (placeholder when it has none), at the tooltip's size

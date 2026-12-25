@@ -89,8 +89,8 @@ public sealed partial class Plugin
             var values = tbl.GetType().GetProperty("Values", BindingFlags.Public | BindingFlags.Instance)
                              ?.GetValue(tbl) ?? tbl;
 
-            // Names come from the framework's English game-text table (Plugin.GameText.cs — same source the HUD tiles
-            // use). If it isn't ready yet the game names are used, and its Ready event reloads this table once.
+            // Names come from the shared label chain (Plugin.GameText.cs — same as the List rows / tooltip). Rows the
+            // game leaves unnamed use the framework's English game text; its Ready event reloads this table once.
             // Group by resolved display Name (exact match, first-seen order); variants collapse, distinct names stay.
             var dGroups = new BuffGroupAccumulator();
             var bGroups = new BuffGroupAccumulator();
@@ -121,21 +121,18 @@ public sealed partial class Plugin
                 string gameName = (string?)(piName?.GetValue(row)) ?? "";
                 // Show-hidden OFF (default): exclude the ~8000 internal/no-icon rows by filtering on the RAW game
                 // Name/Icon — same gate as CooldownBar. ON: keep every id>0 row. The DISPLAY label below still runs
-                // through the EffectOverrides → translation → gameName → "#id" resolver regardless.
+                // through the shared ResolveEffectLabel chain regardless.
                 if (!_showHidden)
                 {
                     string icon = (string?)(piIcon?.GetValue(row)) ?? "";
                     if (string.IsNullOrEmpty(gameName) || string.IsNullOrEmpty(icon)) continue;
                 }
-                string desc = (string?)(piDesc?.GetValue(row)) ?? "";
-                // Display name priority (mirrors the HUD's ResolveEffectName, including the manual override dict):
-                // EffectOverrides → English game text → game Name → "#<id>". This resolved label is BOTH the
-                // row label and the grouping key, so same-name variants collapse into one row.
-                string name;
-                if (EffectOverrides.TryGetValue(id, out var ov) && !string.IsNullOrEmpty(ov.Name))     name = ov.Name;
-                else if (GameTextName(id) is { Length: > 0 } tn)                                       name = tn;
-                else if (!string.IsNullOrEmpty(gameName))                                              name = gameName;
-                else                                                                                   name = $"#{id}";
+                string desc = ResolveEffectDescription(id, (string?)(piDesc?.GetValue(row)));
+                // Display name: the shared chain (Plugin.GameText.cs — override → live client-language name → English
+                // game text → "Buff <id>"), the same as the List rows and tooltip. This resolved label is BOTH the row
+                // label and the grouping key, so same-name variants collapse into one row. Selections are saved by
+                // member ID, not by this label, so a name change regroups rows without losing anything ticked.
+                string name = ResolveEffectLabel(id, gameName);
                 int buffType = (int)(piType?.GetValue(row) ?? -1);
                 (buffType == 0 ? dGroups : bGroups).Add(name, id, desc);
             }
