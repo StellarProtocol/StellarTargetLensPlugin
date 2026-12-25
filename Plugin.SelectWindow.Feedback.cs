@@ -7,7 +7,7 @@ namespace Stellar.TargetLens;
 /// <summary>
 /// Effect-picker footer (StatInspector Plugin.Settings.Feedback.cs port): "N ticked", or for
 /// <see cref="SelFooterNoteDurS"/> after an "Untick all" its result line. A row tick / untick has no flash or footer
-/// echo any more — the row's pick chip appearing or going is the feedback (owner 2026-12-25). The footer's Caution
+/// echo any more — the row's where-chip appearing or going is the feedback (owner 2026-12-25). The footer's Caution
 /// "Untick all" pill (recessed while nothing is ticked) swaps the footer for an inline confirm: bold "Untick all N
 /// debuffs?" + a muted consequence line (worded per mode) + [Untick all] [Cancel]; unanswered, it falls back after
 /// <see cref="SelConfirmDurS"/>. The confirm is taller than the footer: the flexible list above gives up the difference,
@@ -87,7 +87,6 @@ public sealed partial class Plugin
     private void ConfirmUntickAll()
     {
         _untickConfirmAt = -1f;
-        ClosePickPopover();   // its pick is gone
         bool debuffs = _activeTab == 0;
         _selection.ClearPicks(debuffs);
         _selection.Save(_selCfg);

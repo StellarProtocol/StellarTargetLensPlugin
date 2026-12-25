@@ -5,24 +5,23 @@ using Stellar.Abstractions.Services;
 namespace Stellar.TargetLens;
 
 /// <summary>
-/// Effect-picker rows, house style. ONE scroll-windowed list serves both tabs: every slot reads the ACTIVE tab's filtered
-/// arrays at <see cref="_selOffset"/>+slot. A row is a filled 26 px tile in a 28 px slot (<see cref="ListSlot"/>):
-///   [16 px tick box] [game icon 20] [amber ★ recommended] [name …] [muted ×N | "hidden" | green flash] [pick chip]
+/// Effect-picker rows — CooldownBar's ALWAYS SHOW rows (owner-approved restyle 2026-12-25). ONE scroll-windowed list
+/// serves both tabs: every slot reads the ACTIVE tab's filtered arrays at <see cref="_selOffset"/>+slot. A row is a
+/// filled 26 px tile in a 28 px slot (<see cref="ListSlot"/>):
+///   [16 px tick box] [game icon 20] [amber ★ recommended] [name …] [muted "hidden"?] [where-chip] [gear]
 /// The whole row is the click target: tick = pick every member id of the name group (Show = Always, From = all three),
-/// untick = remove the pick (its settings are forgotten). Picked = accent wash + accent box with "✓" + the fixed-width
-/// pick chip ("Always" / "Always · Me+Others" / red "Never"), which opens the pick popover
-/// (Plugin.SelectWindow.Popover.cs). The list always includes the game's hidden effects, tagged a muted "hidden".
-/// Hover follows the rounded tile (Bubble fill around a Bare selectable).
+/// untick = remove the pick (its settings are forgotten). Picked = a 16 % wash of the TAB's colour (debuff red / buff
+/// green) + a tab-coloured box with "✓" + the where-chip ("Always" / "Always · Me+Others" / red "Never"). The chip and
+/// the gear open the Item settings window (Plugin.SelectWindow.Where.cs, Plugin.Item*.cs). The list always includes the
+/// game's hidden effects, tagged a muted "hidden". Hover follows the rounded tile (Bubble fill around a Bare selectable).
 /// Per-refresh cost: each Func is O(1) — the group's picked / recommended / chip state is cached per slot and recomputed
-/// only when the slot shows another group or <see cref="_selVersion"/> moved; the ×N label is a per-slot FmtCache.
+/// only when the slot shows another group or <see cref="_selVersion"/> moved.
 /// </summary>
 public sealed partial class Plugin
 {
     private const float SelCheckBoxSize = 16f;
     private const float SelIconSize     = 20f;
-    // Right column: the bold flash words (fil "Naidagdag" ≈ 66, th "นำออกแล้ว" ≈ 63) and "hidden" (id "tersembunyi"
-    // ≈ 78 plain) fit, so the name column keeps one width on every row (house rule 10).
-    private const float SelValueColW    = 80f;
+    private const float HiddenTagW      = 46f;   // "hidden" regular 11 (id "tersembunyi" ≈ 58 → "…"), CooldownBar's
 
     // ── active-tab views (no allocation: they return the existing arrays) ─────────────────────────────────────────
     private int      SelFiltCount   => _activeTab == 0 ? _dtFiltCount   : _btFiltCount;
@@ -31,6 +30,7 @@ public sealed partial class Plugin
     private int[][]  SelFiltMembers => _activeTab == 0 ? _dtFiltMembers : _btFiltMembers;
     private bool[]   SelFiltHidden  => _activeTab == 0 ? _dtFiltHidden  : _btFiltHidden;
     private string   SelFilter      => _activeTab == 0 ? _dtFilter      : _btFilter;
+    private ColorRgba SelKindColor  => _activeTab == 0 ? DebuffCol      : BuffCol;
 
     // Bound once (a method-group conversion allocates a delegate each time it is written).
     private Func<int, bool>? _isDebuffTrackedFn, _isBuffTrackedFn;
@@ -134,14 +134,6 @@ public sealed partial class Plugin
     private readonly bool[]   _slotTicked  = new bool[SettingsPoolSize];
     private readonly bool[]   _slotRec     = new bool[SettingsPoolSize];
     private readonly int[]    _slotPickKey = new int[SettingsPoolSize];   // PickKey of the group, -1 = not picked
-    private readonly FmtCache[] _slotVarFmt = NewFmtCaches(SettingsPoolSize);
-
-    private static FmtCache[] NewFmtCaches(int n)
-    {
-        var a = new FmtCache[n];
-        for (int i = 0; i < n; i++) a[i] = new FmtCache();
-        return a;
-    }
 
     private int[]? SlotMembers(int slot)
     {
@@ -157,7 +149,7 @@ public sealed partial class Plugin
         _slotVer[slot] = _selVersion;
         _slotTicked[slot] = m != null && GroupAllTracked(m, SelIsTracked);
         _slotRec[slot]    = m != null && IsRecommendedGroup(m);
-        // The pick chip's state = the first member's settings (a group's members are always written together).
+        // The where-chip's state = the first member's settings (a group's members are always written together).
         _slotPickKey[slot] = _slotTicked[slot] ? PickKey(m![0], _activeTab == 0) : -1;
     }
 
@@ -189,15 +181,16 @@ public sealed partial class Plugin
                 { Prebuild = true },
             new CellElement(new TextElement(() => SlotName(slot), Color: () => TextColor(), NoWrap: true) { Ellipsize = true },
                 Weight: 1f),
-            // Right column: muted ×N / "hidden".
-            new CellElement(new TextElement(() => SlotRightLabel(slot), Color: () => MutedText(), Align: TextAlign.Right,
-                NoWrap: true), Width: SelValueColW),
-            // Pick chip (picked rows only) in a FIXED cell, so ticking never moves the name / right column. A tick shows
-            // it at once, an untick drops it — no "Added" / "Removed" flash (owner 2026-12-25: the chip is the feedback).
-            new CellElement(new ConditionalElement(() => SlotTicked(slot), PickChip(slot)) { Prebuild = true },
-                Width: PickChipW),                   // Plugin.SelectWindow.Popover.cs
-            // Gear on EVERY row (picked or not) → the same popover; the name column gives up its width.
-            PickGearButton(slot),                    // Plugin.SelectWindow.Popover.cs
+            // "hidden": a no-else Conditional, so a normal row gives its width to the name.
+            new ConditionalElement(() => SlotHidden(slot), new CellElement(new TextElement(() => _loc.T("tl.sel.hidden"),
+                Color: () => MutedText(), Align: TextAlign.Right, NoWrap: true, FontSize: 11)
+                { RichEmoji = true, Ellipsize = true }, Width: HiddenTagW)) { Prebuild = true },
+            // Where-chip column (picked rows only): a tick shows the chip at once, an untick drops it — no "Added" /
+            // "Removed" flash (owner 2026-12-25: the chip is the feedback). Fixed cell, so the chip coming and going
+            // never moves the name.
+            new CellElement(WhereChipCell(slot), Width: WhereChipW),   // Plugin.SelectWindow.Where.cs
+            // Gear on EVERY row (picked or not) → the Item settings window.
+            GearButtonSmall(slot),
             new SpacerElement(2f, 1f),               // right inset
         }, Gap: 6f),
         OnClick: () => ToggleSlot(slot))
@@ -207,25 +200,25 @@ public sealed partial class Plugin
         CornerRadius = TileRadius, PaddingX = 0f, PaddingY = 0f,
     };
 
-    // Tile → accent wash (picked, Always or Never — the chip tells them apart); hover lightens either.
+    // Tile → the tab colour's wash (picked, Always or Never — the chip tells them apart); hover lightens either.
     private ColorRgba EffectTileFill(int slot)
     {
-        var fill = !SlotTicked(slot) ? TileColor() : Over(AccentColor() with { A = AccentWashAlpha }, TileColor());
+        var fill = !SlotTicked(slot) ? TileColor() : Over(SelKindColor with { A = RowWashAlpha }, TileColor());
         return SelSlotHovered(slot) ? HoverFill(fill) : fill;
     }
 
-    // 16 px rounded tick box: picked = solid accent + white "✓", unticked = an empty Neutral box. One element (live
-    // glyph + live fill), so ticking never rebuilds anything. Text.Height pins the plain 14 px glyph's line box to 16,
-    // so the box stays exactly 16 × 16.
+    // 16 px rounded tick box: picked = solid tab colour + "✓" (white or near-black, whichever reads on the fill — white
+    // on the light buff green fails 3:1), unticked = an empty Neutral box. One element (live glyph + live fill), so
+    // ticking never rebuilds anything. Text.Height pins the plain 14 px glyph's line box to 16 (exactly 16 × 16).
     private HudElement EffectTickBox(int slot) => new CellElement(new BubbleElement(new RowElement(new HudElement[]
         {
             new SpacerElement(0f, SelCheckBoxSize),
             new TextElement(() => !SlotTicked(slot) ? string.Empty : "✓",
-                () => EnsureContrast(White, AccentColor(), SolidMinContrast),
+                () => EnsureContrast(White, SelKindColor, SolidMinContrast),
                 Width: SelCheckBoxSize, Align: TextAlign.Center, NoWrap: true) { Height = SelCheckBoxSize },
         }, Gap: 0.01f, Justify: RowJustify.Center))
     {
-        FillColorFn = () => Fade(!SlotTicked(slot) ? NeutralFill() : AccentColor()),
+        FillColorFn = () => Fade(!SlotTicked(slot) ? NeutralFill() : SelKindColor),
         CornerRadius = 4f, PaddingX = 0f, PaddingY = 0f,
     }, Width: SelCheckBoxSize);
 
@@ -242,14 +235,6 @@ public sealed partial class Plugin
     {
         int i = _selOffset + slot;
         return i < SelFiltCount ? SelFiltNames[i] : string.Empty;
-    }
-
-    // "hidden" for a group the game hides; otherwise "×N" when same-name variants collapsed into this row (N > 1).
-    private string SlotRightLabel(int slot)
-    {
-        if (SlotHidden(slot)) return _loc.T("tl.sel.hidden");
-        var m = SlotMembers(slot);
-        return m != null && m.Length > 1 ? _slotVarFmt[slot].Get(_loc.T("tl.group.variants"), m.Length) : string.Empty;
     }
 
     // ── hover (per pool slot) ─────────────────────────────────────────────────────────────────────────────────────
@@ -272,8 +257,9 @@ public sealed partial class Plugin
 
     // ── click ─────────────────────────────────────────────────────────────────────────────────────────────────────
     // Toggle the whole name group. ON only when every member id is picked (a partial group reads OFF, so one tap picks
-    // all of it, each as Always + all sources). OFF removes every member's pick (settings forgotten) and closes its
-    // popover. Picks stay per-id, so the HUD's per-id display path is unchanged.
+    // all of it, each as Always + all sources). OFF removes every member's pick (settings forgotten); an open Item
+    // settings window of that row stays and reads unpicked (CooldownBar). Picks stay per-id, so the HUD's per-id
+    // display path is unchanged.
     // No re-sort on click (rows never jump under the cursor); the next tab switch / search re-sorts picked to the top.
     private void ToggleSlot(int slot)
     {
@@ -288,7 +274,6 @@ public sealed partial class Plugin
         }
         _selection.Save(_selCfg);
         _selVersion++;
-        if (!on && ReferenceEquals(members, _popMembers)) ClosePickPopover();
         _untickConfirmAt = -1f;   // any other action dismisses a pending "Untick all" confirm
     }
 }

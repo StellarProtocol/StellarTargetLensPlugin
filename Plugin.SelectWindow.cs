@@ -8,12 +8,15 @@ namespace Stellar.TargetLens;
 /// <summary>
 /// The effect picker ("Target Effects"), house style (Stellar Design Language; user-approved prototype
 /// <c>_scratch\prototypes\targetlens-select-effects.html</c>, 2026-11-12, reworked for the owner-approved Show-all model
-/// 2026-12-25 — no SHOW mode panel any more). A fixed-size 520 px GlassMenu window:
+/// 2026-12-25 — no SHOW mode panel any more; restyled the same day to CooldownBar's ALWAYS SHOW panel, owner-approved).
+/// A fixed-size 520 px GlassMenu window:
 ///   ToolHeader: [40 px accent tile, white star] [bold "Target Effects" / muted "N debuffs · M buffs picked"]
-///   list panel: [Debuffs n] [Buffs n] … "filtered / total" · search + ✕ · the virtual list (or "No … match") · footer
-/// Rows (26 px tiles; the whole row picks / unpicks the group): Plugin.SelectWindow.Rows.cs. Pick chip + its popover
-/// (Show Always / Never, From Me / Others / Monster): Plugin.SelectWindow.Popover.cs. Row flash, footer, "Untick all" +
-/// its inline confirm: Plugin.SelectWindow.Feedback.cs. Table load + grouping + filter: Plugin.SelectWindow.Tables.cs.
+///   PICK EFFECTS panel (hint "picked items · N"): [Debuffs n] [Buffs n] tabs tinted by type (debuff red, buff green) ·
+///   search + ✕ · the virtual list (or "No … match") · footer
+/// Rows (26 px tiles; the whole row picks / unpicks the group): Plugin.SelectWindow.Rows.cs. Where-chip + gear:
+/// Plugin.SelectWindow.Where.cs; they open the Item settings window (Show Always / Never, From Me / Others / Monster):
+/// Plugin.Item*.cs. Footer, "Untick all" + its inline confirm: Plugin.SelectWindow.Feedback.cs. Table load + grouping +
+/// filter: Plugin.SelectWindow.Tables.cs.
 /// Opening (centred on Settings, fronted): Plugin.Settings.Open.cs. Help popover ("?"): Plugin.Settings.Help.cs.
 /// Tables load lazily the first time the window is SHOWN (game tables may not be ready at plugin init). A toggle writes
 /// the config at once; the target HUD reflects it on its next rebuild (via TargetBuffTracker.Selection).
@@ -28,12 +31,13 @@ public sealed partial class Plugin
     // 2×12 + header ≈42 + list panel (padding 16 + tab chips 24 + search 28 + 3 gaps of 6 ≈ 86, plus the list and the
     // footer) + 1 gap of 10 = 194 + list + footer. Normal footer 28 → the list gets ≈330 (11 rows; the SHOW mode panel
     // of the old Include/Exclude model gave its ≈74 px to the list);
-    // the confirm block (≈90) takes 62 px of that → ≈268 (9 rows). The list viewport is FLEXIBLE (no
+    // the confirm block (≈90) takes 62 px of that → ≈268 (9 rows). +24 since the panel got its own PICK EFFECTS caption
+    // row above the tabs (CooldownBar's ALWAYS SHOW look), so the list keeps its 11 rows. The list viewport is FLEXIBLE (no
     // VirtualListElement.FixedHeight): its base height is 6 rows and it takes the column's spare height, so the
     // footer ↔ confirm swap moves the list's bottom edge, never the window's — and the content never runs taller than
     // the window (which would squeeze text too, WindowBuilder-Patterns "Fixed-height windows").
     private const float SelectWindowWidth  = 520f;
-    private const float SelectWindowHeight = 552f;
+    private const float SelectWindowHeight = 576f;
     private static readonly float SelectListBaseH = ListHeight(6);   // 166
     private const float SelectGap          = 10f;   // between header / panels (the prototype's 10)
     private const float SelectPanelGap     = 6f;    // inside a panel
@@ -41,11 +45,12 @@ public sealed partial class Plugin
     // gap. Fixed: InputElement.Width wins over the row layout.
     private const float SelectInnerW       = SelectWindowWidth - 24f - 20f;
     private const float SelectSearchW      = SelectInnerW - IconButtonSize - SelectPanelGap;
-    // Tab chips "Debuffs 12": a right-aligned label box (longest: en / fil "Debuffs" ≈ 47 bold) + a left-aligned count
-    // box (3 digits), so the seam stays put while the count changes and the chip never resizes.
-    private const float TabChipLabelW      = 52f;
-    private const float TabChipCountW      = 28f;
-    private const float TabChipW           = TabChipLabelW + 5f + TabChipCountW + 16f;   // 101
+    // Tab chips "Debuffs 12" (CooldownBar's kind chips): a right-aligned label box (longest: en / fil "Debuffs" ≈ 52
+    // bold 13) + a left-aligned count box (3 digits), so the seam stays put while the count changes and the chip never
+    // resizes. Both tabs the same width.
+    private const float TabChipLabelW      = 56f;
+    private const float TabChipCountW      = 30f;
+    private const float TabChipW           = TabChipLabelW + 5f + TabChipCountW + 16f;   // 107
 
     // Loaded/assigned in the ctor (see Plugin.cs): the dedicated "select" config section + the persisted selection.
     private IConfigSection        _selCfg    = null!;
@@ -79,8 +84,8 @@ public sealed partial class Plugin
             Root:    BuildSelectRoot(),
             OnClose: CloseSelectEffects));
         _windows.Add(_selectWindow);   // Dispose already loops _windows and Remove()s each
-        _pickPopWindow = RegisterPickPopover();   // the pick chip's popover (Plugin.SelectWindow.Popover.cs)
-        _windows.Add(_pickPopWindow);
+        _itemWin = RegisterItemWindow();   // the rows' Item settings window (Plugin.Item.Window.cs)
+        _windows.Add(_itemWin);
     }
 
     // Built ONCE; every Func re-pulls live state on the framework's capped refresh.
@@ -90,17 +95,11 @@ public sealed partial class Plugin
         BuildSelectListSection(),
     }, Gap: SelectGap);
 
-    // The list panel: no text caption — its caption row IS the tab switch (two chips with live ticked counts) + the
-    // muted "filtered / total" hint. Same panel look as SectionPanel.
+    // The PICK EFFECTS panel — CooldownBar's ALWAYS SHOW panel: caption + "picked items · N", the type tabs, the search,
+    // the list (or the no-match note), then the footer.
     private HudElement BuildSelectListSection()
     {
-        var caption = new RowElement(new HudElement[]
-        {
-            TabChip(0),
-            TabChip(1),
-            new SpacerElement(0f),
-            new TextElement(SelectListHint, Color: () => MutedText(), NoWrap: true),
-        }, Gap: 4f);
+        var tabs = new RowElement(new HudElement[] { TabChip(0), TabChip(1) }, Gap: 4f);
 
         var search = new RowElement(new HudElement[]
         {
@@ -112,7 +111,7 @@ public sealed partial class Plugin
                 SingleLine  = true,   // one fixed 28 px line: a long paste scrolls sideways instead of growing the panel
                 Placeholder = () => _loc.T(_activeTab == 0 ? "tl.sel.search.debuffs" : "tl.sel.search.buffs"),
             },
-            IconButton(() => "✕", () => SetSelectFilter(string.Empty)),
+            ClearButton(() => SetSelectFilter(string.Empty)),
         }, Gap: SelectPanelGap);
 
         var pool = new HudElement[SettingsPoolSize];
@@ -130,52 +129,48 @@ public sealed partial class Plugin
                 { Ellipsize = true },
         }, Gap: 0.01f);
 
-        return new BubbleElement(new ColumnElement(new HudElement[]
+        return SectionPanel(() => _loc.T("tl.sel.pickCaption"), SelectListHint, null, new HudElement[]
         {
-            caption,
+            tabs,
             search,
             new ConditionalElement(SelectShowsEmpty, empty, list, Fill: true),
             BuildSelectFooter(),   // Plugin.SelectWindow.Feedback.cs
-        }, Gap: SelectPanelGap))
-        {
-            FillColorFn = () => Fade(PanelColor()), CornerRadius = TileRadius, PaddingX = 10f, PaddingY = 8f,
-        };
+        });
     }
 
-    // One tab chip "Debuffs 12": on = bold accent label on the 22 % accent wash, off = muted on the Tile; the ticked count
-    // is regular weight in both (the prototype's lighter count). Two complete chips in the same fixed cell, swapped by a
-    // Conditional (bold can't toggle live), sharing one hover flag — switching tabs never moves anything.
+    // One tab chip "Debuffs 12" — CooldownBar's kind chip: on = the TYPE's colour (debuff red / buff green) bold on its
+    // 22 % wash, off = muted on the Tile; the ticked count is regular weight in both. Two complete chips in one fixed
+    // cell, swapped by a Conditional (bold can't toggle live), sharing one hover flag — switching never moves anything.
     private HudElement TabChip(int tab)
     {
         var hover = new HoverFlag();
         string key = tab == 0 ? "tl.select.tab.debuffs" : "tl.select.tab.buffs";
+        var kind = tab == 0 ? DebuffCol : BuffCol;
+        ColorRgba OnFill() => Over(kind with { A = AccentWashAlpha }, PanelColor());
+        ColorRgba OnText() => EnsureContrast(kind, OnFill(), SolidMinContrast);
         string Label() => _loc.T(key);
         string Count() => TabTickedText(tab);
         void Pick() => SwitchSelectTab(tab);
         HudElement Inner(bool on) => new RowElement(new HudElement[]
         {
             new CellElement(on
-                ? DropBold(new TextElement(Label, Color: () => ChipOnText(), Align: TextAlign.Right, NoWrap: true,
+                ? DropBold(new TextElement(Label, Color: () => OnText(), Align: TextAlign.Right, NoWrap: true,
                     FontSize: 13) { Bold = true, Ellipsize = true })
                 : new TextElement(Label, Color: () => MutedText(), Align: TextAlign.Right, NoWrap: true) { Ellipsize = true },
                 Width: TabChipLabelW),
-            new CellElement(new TextElement(Count, Color: () => on ? TabCountOnColor() : MutedText(), NoWrap: true),
-                Width: TabChipCountW),
+            new CellElement(new TextElement(Count, Color: () => on ? Mix(OnText(), OnFill(), 0.2f) : MutedText(),
+                NoWrap: true), Width: TabChipCountW),
         }, Gap: 5f, Justify: RowJustify.Center);
         return new CellElement(new ConditionalElement(() => _activeTab == tab,
-            ChipShell(Inner(true), ChipOnFill, hover, Pick, TabChipW, () => true),
+            ChipShell(Inner(true), OnFill, hover, Pick, TabChipW, () => true),
             ChipShell(Inner(false), TileColor, hover, Pick, TabChipW, () => true)), Width: TabChipW);
     }
-
-    // The on-chip count: the accent label colour 20 % of the way to the chip wash (the prototype's opacity .8).
-    private ColorRgba TabCountOnColor() => Mix(ChipOnText(), ChipOnFill(), 0.2f);
 
     private void SwitchSelectTab(int tab)
     {
         if (_activeTab == tab) return;
         _activeTab = tab;
         CancelUntickAll();
-        ClosePickPopover();   // it belongs to a row of the other tab
         EnsureBuffTabLoaded();
         // Re-apply this tab's filter (keeps its search): re-sorts so ticked rows float to the top, and resets the scroll.
         if (tab == 0) ApplyDebuffTabFilter(_dtFilter);
@@ -205,18 +200,18 @@ public sealed partial class Plugin
         return true;
     }
 
-    // Close (title-bar ✕): stop the open-centring burst, drop a pending confirm, and close the pick popover.
+    // Close (title-bar ✕): stop the open-centring burst, drop a pending confirm, and close the Item settings window.
     private void CloseSelectEffects()
     {
         _selectWindow.SetVisible(false);
         _selectCentre?.Stop();
         CancelUntickAll();
-        ClosePickPopover();
+        CloseItemWindow();
     }
 
     // ── live text (each composed only when its inputs change) ─────────────────────────────────────────────────────
     private readonly FmtCache _selStatusFmt = new();
-    private readonly FmtCache _selHintFmt   = new();
+    private readonly FmtCache _selHintFmt   = new();   // picked items · N
     private readonly FmtCache[] _tabCountFmt = { new(), new() };
 
     // Header status (the ONE status builder): ticked GROUPS per tab — "ticked" reads right in both modes.
@@ -232,7 +227,12 @@ public sealed partial class Plugin
         return _tabCountFmt[tab].Get("{0}", tab == 0 ? _dtTicked : _btTicked);
     }
 
-    private string SelectListHint() => _selHintFmt.Get("{0} / {1}", SelFiltCount, _activeTab == 0 ? _dtCount : _btCount);
+    // "picked items · 12" — the picked groups of both tabs.
+    private string SelectListHint()
+    {
+        EnsureTickCounts();
+        return _selHintFmt.Get(_loc.T("tl.sel.pickedHint"), _dtTicked + _btTicked);
+    }
 
     private bool SelectShowsEmpty() => SelFiltCount == 0 && !string.IsNullOrWhiteSpace(SelFilter);
 

@@ -145,23 +145,24 @@ public sealed partial class Plugin
     // Viewport height that shows exactly `rows` rows: the last row's 2 px gap falls outside, so the list ends on a tile.
     private static float ListHeight(int rows) => rows * ListRowPitch - ListRowGap;
 
-    // ── round icon button ─────────────────────────────────────────────────────────────────────────────────────────
-    // A 28 × 28 circle (Neutral fill, lighter on hover) around a Bare selectable with a centred PLAIN glyph ("✕" can draw
-    // blank in bold). Exactly its side: one Row[28 px strut, a 28 px-wide glyph box] (house rule 4). StatInspector port.
+    // ── round ✕ clear button ──────────────────────────────────────────────────────────────────────────────────────
+    // CooldownBar's search clear: a 28 × 28 circle, clear at rest with a muted PLAIN "✕" ("✕" can draw blank in bold); on
+    // hover a red wash (Danger @22 %) with a lighter red glyph. Exactly its side: one Row[28 px strut, a 28 px-wide glyph
+    // box] (house rule 4). Rest fill is an explicit transparent: a null FillColorFn would draw the bubble's default blob.
     private const float IconButtonSize = 28f;
 
-    private HudElement IconButton(Func<string> glyph, Action onClick)
+    private HudElement ClearButton(Action onClick)
     {
         var hover = new HoverFlag();
         return new BubbleElement(new SelectableElement(new RowElement(new HudElement[]
             {
                 new SpacerElement(0f, IconButtonSize),
-                new TextElement(glyph, Color: () => hover.On ? NeutralText() : MutedText(), Width: IconButtonSize,
-                    Align: TextAlign.Center, NoWrap: true),
+                new TextElement(() => "✕", Color: () => hover.On ? Mix(DangerColor(), White, 0.35f) : MutedText(),
+                    Width: IconButtonSize, Align: TextAlign.Center, NoWrap: true),
             }, Gap: 0.01f, Justify: RowJustify.Center),
             OnClick: onClick) { Bare = true, OnHover = over => hover.On = over })
         {
-            FillColorFn = () => Fade(hover.On ? HoverFill(NeutralFill()) : NeutralFill()),
+            FillColorFn = () => hover.On ? Fade(DangerColor() with { A = AccentWashAlpha }) : Transparent,
             CornerRadius = RoundRadius(IconButtonSize), PaddingX = 0f, PaddingY = 0f,
         };
     }

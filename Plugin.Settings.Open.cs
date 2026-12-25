@@ -101,14 +101,15 @@ public sealed partial class Plugin
         (_selectCentre ??= new CentreBurst(_selectWindow, () => _settingsWindow, _services.Framework, SelectWindowHeight)).Start();
     }
 
-    // OnTargetHudUpdate: the help popover re-anchor, both centring bursts and the picker's confirm timeout. Each is a
-    // single compare when idle.
+    // OnTargetHudUpdate: the help popover re-anchor, the three centring bursts, the picker's confirm timeout and the
+    // Item settings window's Esc. Each is a single compare when idle.
     private void TickSettingsUi()
     {
         HelpRepositionTick();
         _settingsCentre?.Tick();
         _selectCentre?.Tick();
         AdvanceUntickConfirm();   // Plugin.SelectWindow.Feedback.cs
-        PickPopRepositionTick();  // Plugin.SelectWindow.Popover.cs
+        _itemCentre?.Tick();
+        TickItemWindow();         // Plugin.Item.cs
     }
 }
