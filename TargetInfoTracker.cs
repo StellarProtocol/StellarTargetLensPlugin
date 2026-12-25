@@ -111,6 +111,10 @@ internal sealed partial class TargetInfoTracker
             if (string.IsNullOrEmpty(name)) name = cfgName;
             if (string.IsNullOrEmpty(name)) name = ResolveMonsterName(configId);
             if (string.IsNullOrEmpty(name) && uuidMobId != configId) name = ResolveMonsterName(uuidMobId);
+            // Empty table Name → the row's ModelID sibling Name (S4 Denvel variants 1708/1709 → 1701 "Denvel" / 1702
+            // "Void Denvel"; cached per config id, see MonsterModelName.cs). configId is BaseId here (entRow_ is absent
+            // on this build). No AttrName fallback: the live AttrName is null for these bosses (proven in-game 2026-12-25).
+            if (string.IsNullOrEmpty(name)) name = MonsterModelName.SiblingName(configId);
 
             // Entity-dependent reads (HP / level / rank / distance). Stay at defaults when the entity never resolved.
             long   hp = 0, maxHp = 0, stunned = 0, maxStunned = 0, level = 0;

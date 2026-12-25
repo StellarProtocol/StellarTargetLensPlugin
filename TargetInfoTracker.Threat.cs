@@ -142,7 +142,7 @@ internal sealed partial class TargetInfoTracker
         var ent = GetEntityObj(uuid);
         if (ent != null)
         {
-            string an = ReadAttrNameNative(ent);                     // native get_Value on GetLuaAttr(1)
+            string an = EntityAttrName.Read(ent);                    // native get_Value on GetLuaAttr(1) (EntityAttrName.cs)
             if (!string.IsNullOrEmpty(an)) return an;
         }
 
