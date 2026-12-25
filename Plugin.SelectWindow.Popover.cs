@@ -8,9 +8,11 @@ namespace Stellar.TargetLens;
 /// The pick chip on a picked picker row + its popover (owner-approved Show-all model, 2026-12-25,
 /// _scratch\prototypes\targetlens-showall-APPROVED.md).
 ///   Chip (fixed width, ellipsized): "Always" (all sources) · "Always · Me" · "Always · Me+Others" (the ON sources when
-///   not all) · "Never" (red tint). Clicking it opens the popover anchored under it; clicking it again closes it.
+///   not all) · "Never" (red tint). Clicking it opens the popover anchored under it (above it when there is no room below);
+///   clicking it again closes it.
 ///   Gear (every row, picked or not, 2026-12-25): opens the same popover. On an unpicked row no Show chip is on and
-///   From is hidden; choosing Always or Never picks the whole group with that setting (From = all three).
+///   From is hidden (a PARTLY picked group reads as unpicked too, like its row); choosing Always or Never picks the whole
+///   group with that setting (From = all three).
 ///   Popover (title-bar-less GlassMenu, like the help tip): [EFFECT NAME (uppercase caption)] … [round ✕]
 ///     Show  [Always show] [Never]
 ///     From  [Me] [Others] [Monster]   — only while Always; on/off toggle chips (colour = state, no ✓ glyph); the last
@@ -229,28 +231,49 @@ public sealed partial class Plugin
         CornerRadius = RoundRadius(HelpSize), PaddingX = 0f, PaddingY = 0f,
     };
 
-    // ── state (all reads are one dictionary lookup on the group's first member) ──────────────────────────────────
+    // ── state (one dictionary lookup on the group's first member, behind a cached whole-group check) ──────────────
+    // The popover reads the group the way its ROW does: picked only when EVERY member is (GroupAllTracked). In-game
+    // 2026-12-25 the gear of the unticked "★ Wound ×7" showed Always + From Me/Monster: a partly picked group (an old
+    // per-id pick of its first member) read members[0] alone. Now a partly picked group shows no Show chip and no From.
+    private int[]? _popPickedFor;
+    private int _popPickedVer = -1;
+    private bool _popPicked;
+
+    private bool PopGroupPicked()
+    {
+        var m = _popMembers;
+        if (m == null) return false;
+        if (!ReferenceEquals(m, _popPickedFor) || _popPickedVer != _selVersion)
+        {
+            _popPickedFor = m;
+            _popPickedVer = _selVersion;
+            _popPicked = GroupAllTracked(m, PickedFn(_popDebuff));
+        }
+        return _popPicked;
+    }
+
     private bool PopNever()
-        => _popMembers != null && _selection.TryGetPick(_popMembers[0], _popDebuff, out bool never, out _) && never;
+        => PopGroupPicked() && _selection.TryGetPick(_popMembers![0], _popDebuff, out bool never, out _) && never;
 
     // Picked and not Never. An unpicked row (opened from its gear) is neither Always nor Never: no Show chip is on.
     private bool PopAlways()
-        => _popMembers != null && _selection.TryGetPick(_popMembers[0], _popDebuff, out bool never, out _) && !never;
+        => PopGroupPicked() && _selection.TryGetPick(_popMembers![0], _popDebuff, out bool never, out _) && !never;
 
     private EffectFrom PopFrom()
-        => _popMembers != null && _selection.TryGetPick(_popMembers[0], _popDebuff, out _, out var from) ? from : EffectFrom.None;
+        => PopGroupPicked() && _selection.TryGetPick(_popMembers![0], _popDebuff, out _, out var from) ? from : EffectFrom.None;
 
-    // From an unpicked (or partly picked) row this PICKS the whole group with that Show setting — every unpicked member
-    // gets a fresh pick (Always, all three sources) first, then the Never flag is applied to all of them.
+    // From an unpicked (or partly picked) row this PICKS the whole group with that Show setting — every member gets a
+    // fresh pick (Always, all three sources — replacing a stray old per-id pick, like a row tick does), then the Never
+    // flag is applied to all of them.
     private void SetPopNever(bool never)
     {
         var m = _popMembers;
         if (m == null) return;
-        bool allPicked = GroupAllTracked(m, id => _selection.IsPicked(id, _popDebuff));
+        bool allPicked = PopGroupPicked();
         if (allPicked && PopNever() == never) return;
         foreach (int id in m)
         {
-            if (!_selection.IsPicked(id, _popDebuff)) _selection.Pick(id, _popDebuff);
+            if (!allPicked) _selection.Pick(id, _popDebuff);
             _selection.SetNever(id, _popDebuff, never);
         }
         _selection.Save(_selCfg);
@@ -272,7 +295,8 @@ public sealed partial class Plugin
 
     // ── open / close ─────────────────────────────────────────────────────────────────────────────────────────────
     // Opened from a row's chip or gear. Re-clicking the same group's chip / gear closes it; another row re-targets it.
-    // Anchored under the clicked button, right-aligned to it.
+    // Anchored under the clicked button, right-aligned to it — or ABOVE it when it doesn't fit below (in-game 2026-12-25
+    // the popover of a row near the list's end hung past the picker window's bottom edge). See PlacePickPopover.
     private void TogglePickPopover(int slot, WindowRect r)
     {
         var m = SlotMembers(slot);
@@ -284,11 +308,9 @@ public sealed partial class Plugin
         // OnClickWithRect reports SCREEN PIXELS; SetRect takes CANVAS units (WindowBuilder-Patterns, click-to-open tip).
         var fw = _services.Framework;
         float k = fw.ScreenWidth > 0 && fw.CanvasWidth > 1f ? (float)fw.CanvasWidth / fw.ScreenWidth : 1f;
-        r = new WindowRect(r.X * k, r.Y * k, r.Width * k, r.Height * k);
-        float canvasH = fw.CanvasHeight > 1f ? fw.CanvasHeight : fw.ScreenHeight;
-        float x = MathF.Max(10f, r.X + r.Width - PopWidth);
-        float y = MathF.Min(r.Y + r.Height + 4f, canvasH - 40f);
-        _popRect = new WindowRect(x, y, PopWidth, 0f);
+        _popAnchor = new WindowRect(r.X * k, r.Y * k, r.Width * k, r.Height * k);
+        // The real height is known only once the window has laid out; place from an estimate, the ticks correct it.
+        _popRect = PlacePickPopover(PopAlways() ? PopEstHFrom : PopEstH);
         _pickPopWindow.SetVisible(true);
         _pickPopWindow.SetRect(_popRect);
         // Re-targeting from another chip: the popover is already visible (no remount → no fresh stacking position), so
@@ -299,6 +321,33 @@ public sealed partial class Plugin
         _popRepositionTicks = 4;
     }
 
+    // Popover height estimates (canvas units) until the live rect reports one: 12 px padding × 2 + title 24 + Show 28 +
+    // a hint of up to two lines 36 + gaps 8 × 2 = 128; From adds 28 + 8.
+    private const float PopEstH     = 128f;
+    private const float PopEstHFrom = 164f;
+    private const float PopGap      = 4f;    // button ↔ popover
+    private const float PopMargin   = 10f;   // kept clear of the screen edges
+
+    private WindowRect _popAnchor;   // the clicked chip / gear, canvas units
+    private float _popPlacedH;       // the height _popRect was placed for
+
+    // Below the anchor when it fits above the picker window's bottom edge (and the screen's); else above the anchor when
+    // that fits under the screen top; else as low as the screen allows (a very tall popover on a tiny screen).
+    private WindowRect PlacePickPopover(float h)
+    {
+        var fw = _services.Framework;
+        float canvasH = fw.CanvasHeight > 1f ? fw.CanvasHeight : fw.ScreenHeight;
+        float floor = canvasH - PopMargin;
+        if (_selectWindow.IsShown && _selectWindow.Rect is { Height: > 1f } s) floor = MathF.Min(floor, s.Y + s.Height);
+        float below = _popAnchor.Y + _popAnchor.Height + PopGap;
+        float above = _popAnchor.Y - PopGap - h;
+        float y = below + h <= floor ? below
+                : above >= PopMargin ? above
+                : MathF.Max(PopMargin, MathF.Min(below, canvasH - PopMargin - h));
+        _popPlacedH = h;
+        return new WindowRect(MathF.Max(PopMargin, _popAnchor.X + _popAnchor.Width - PopWidth), y, PopWidth, 0f);
+    }
+
     private void ClosePickPopover()
     {
         _popRepositionTicks = 0;
@@ -306,11 +355,28 @@ public sealed partial class Plugin
         if (_pickPopWindow != null && _pickPopWindow.IsShown) _pickPopWindow.SetVisible(false);
     }
 
-    // TickSettingsUi: re-assert the popover position while the reposition window is open (one compare when idle).
+    // TickSettingsUi (one null check while closed). The first ticks after an open re-assert the rect (first-mount
+    // DefaultRect) and re-place it from the live height once the window has laid out. Later, a height change (Always ↔
+    // Never shows / hides the From row) re-places it from the anchor — unless the user dragged it, then it is only kept
+    // above the screen bottom.
     private void PickPopRepositionTick()
     {
-        if (_popRepositionTicks <= 0) return;
-        _popRepositionTicks--;
-        if (_pickPopWindow.IsShown) _pickPopWindow.SetRect(_popRect);
+        if (_popMembers == null || !_pickPopWindow.IsShown) return;
+        var live = _pickPopWindow.Rect;
+        bool resized = live.Height > 1f && MathF.Abs(live.Height - _popPlacedH) > 0.5f;
+        if (_popRepositionTicks > 0)
+        {
+            _popRepositionTicks--;
+            if (resized) _popRect = PlacePickPopover(live.Height);
+            _pickPopWindow.SetRect(_popRect);
+            return;
+        }
+        if (!resized) return;
+        bool dragged = MathF.Abs(live.X - _popRect.X) > 0.5f || MathF.Abs(live.Y - _popRect.Y) > 0.5f;
+        if (!dragged) { _popRect = PlacePickPopover(live.Height); _pickPopWindow.SetRect(_popRect); return; }
+        _popPlacedH = live.Height;
+        var fw = _services.Framework;
+        float maxY = (fw.CanvasHeight > 1f ? fw.CanvasHeight : fw.ScreenHeight) - PopMargin - live.Height;
+        if (live.Y > maxY) _pickPopWindow.SetRect(new WindowRect(live.X, MathF.Max(PopMargin, maxY), PopWidth, 0f));
     }
 }

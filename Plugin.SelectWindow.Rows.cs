@@ -34,7 +34,8 @@ public sealed partial class Plugin
 
     // Bound once (a method-group conversion allocates a delegate each time it is written).
     private Func<int, bool>? _isDebuffTrackedFn, _isBuffTrackedFn;
-    private Func<int, bool> SelIsTracked => _activeTab == 0
+    private Func<int, bool> SelIsTracked => PickedFn(_activeTab == 0);
+    private Func<int, bool> PickedFn(bool debuff) => debuff
         ? _isDebuffTrackedFn ??= id => _selection.IsPicked(id, true)
         : _isBuffTrackedFn ??= id => _selection.IsPicked(id, false);
 
