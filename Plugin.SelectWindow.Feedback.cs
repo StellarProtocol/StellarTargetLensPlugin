@@ -117,6 +117,7 @@ public sealed partial class Plugin
     private void ConfirmUntickAll()
     {
         _untickConfirmAt = -1f;
+        ClosePickPopover();   // its pick is gone
         bool debuffs = _activeTab == 0;
         _selection.ClearPicks(debuffs);
         _selection.Save(_selCfg);

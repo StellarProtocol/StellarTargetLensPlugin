@@ -109,5 +109,6 @@ public sealed partial class Plugin
         _settingsCentre?.Tick();
         _selectCentre?.Tick();
         AdvanceUntickConfirm();   // Plugin.SelectWindow.Feedback.cs
+        PickPopRepositionTick();  // Plugin.SelectWindow.Popover.cs
     }
 }
