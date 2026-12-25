@@ -195,6 +195,8 @@ public sealed partial class Plugin
             // it at once, an untick drops it — no "Added" / "Removed" flash (owner 2026-12-25: the chip is the feedback).
             new CellElement(new ConditionalElement(() => SlotTicked(slot), PickChip(slot)) { Prebuild = true },
                 Width: PickChipW),                   // Plugin.SelectWindow.Popover.cs
+            // Gear on EVERY row (picked or not) → the same popover; the name column gives up its width.
+            PickGearButton(slot),                    // Plugin.SelectWindow.Popover.cs
             new SpacerElement(2f, 1f),               // right inset
         }, Gap: 6f),
         OnClick: () => ToggleSlot(slot))

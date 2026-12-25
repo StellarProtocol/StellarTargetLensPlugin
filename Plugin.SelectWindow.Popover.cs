@@ -9,6 +9,8 @@ namespace Stellar.TargetLens;
 /// _scratch\prototypes\targetlens-showall-APPROVED.md).
 ///   Chip (fixed width, ellipsized): "Always" (all sources) · "Always · Me" · "Always · Me+Others" (the ON sources when
 ///   not all) · "Never" (red tint). Clicking it opens the popover anchored under it; clicking it again closes it.
+///   Gear (every row, picked or not, 2026-12-25): opens the same popover. On an unpicked row no Show chip is on and
+///   From is hidden; choosing Always or Never picks the whole group with that setting (From = all three).
 ///   Popover (title-bar-less GlassMenu, like the help tip): [EFFECT NAME (uppercase caption)] … [round ✕]
 ///     Show  [Always show] [Never]
 ///     From  [Me] [Others] [Monster]   — only while Always; on/off toggle chips (colour = state, no ✓ glyph); the last
@@ -33,6 +35,10 @@ public sealed partial class Plugin
     private const float PopLabelW    = 64f;
     private const float PopShowChipW = 120f;
     private const float PopFromChipW = 76f;
+
+    // Row gear: a round 22 px button around the 16 px pre-drawn glyph (CooldownBar's row gear).
+    private const float RowGearSize  = 22f;
+    private const int   RowGearGlyph = 16;
 
     private const int PickNeverBit = 8;   // the chip key: (int)EffectFrom | 8 for Never; -1 = not picked
 
@@ -111,9 +117,40 @@ public sealed partial class Plugin
     private ColorRgba PickChipFill(int slot, bool hovered)
     {
         var fill = PickChipBase(slot);
-        if (_pickPopWindow.IsShown && _popMembers != null && ReferenceEquals(_popMembers, SlotMembers(slot)))
-            fill = Over(AccentColor() with { A = 0.35f }, fill);
+        if (PopOpenFor(slot)) fill = Over(AccentColor() with { A = 0.35f }, fill);
         return hovered ? HoverFill(fill) : fill;
+    }
+
+    private bool PopOpenFor(int slot)
+        => _pickPopWindow.IsShown && _popMembers != null && ReferenceEquals(_popMembers, SlotMembers(slot));
+
+    // ── the row gear ─────────────────────────────────────────────────────────────────────────────────────────────
+    // Round 22 px icon-only gear at the end of EVERY row (CooldownBar's look + art, Resources\gear-16.png): clear at
+    // rest, a soft MenuText @10 % wash on hover (accent-tinted while ITS popover is open); white PNG tinted muted → text.
+    // Its own Bare Selectable inside the row's, like the chip, so a gear click never toggles the row's tick.
+    private HudElement PickGearButton(int slot)
+    {
+        var hover = new HoverFlag();
+        float pad = (RowGearSize - RowGearGlyph) / 2f;
+        return new CellElement(new BubbleElement(new SelectableElement(new RowElement(new HudElement[]
+            {
+                new SpacerElement(pad, RowGearSize),
+                new ImageElement(() => CachedPng("gear-16.png"), RowGearGlyph, RowGearGlyph)
+                    { Tint = () => hover.On || PopOpenFor(slot) ? TextColor() : MutedText() },
+                new SpacerElement(pad, RowGearSize),
+            }, Gap: 0.01f, Justify: RowJustify.Center),
+            OnClick: () => { })   // the real work is in OnClickWithRect (needs the gear's rect)
+            {
+                Bare = true,
+                OnHover = over => hover.On = over,
+                OnClickWithRect = r => TogglePickPopover(slot, r),
+            })
+        {
+            FillColorFn = () => PopOpenFor(slot) ? Fade(AccentColor() with { A = 0.35f })
+                              : hover.On         ? Fade(TextColor() with { A = HoverMix })
+                              :                    Transparent,
+            CornerRadius = RoundRadius(RowGearSize), PaddingX = 0f, PaddingY = 0f,
+        }, Width: RowGearSize);
     }
 
     private ColorRgba PickChipText(int slot) => (SlotPickKey(slot) & PickNeverBit) != 0 && SlotPickKey(slot) >= 0
@@ -151,12 +188,12 @@ public sealed partial class Plugin
             PopLabel("tl.pick.show"),
             new RowElement(new HudElement[]
             {
-                ChoiceChip("tl.pick.alwaysShow", () => !PopNever(), () => SetPopNever(false), PopShowChipW),
-                ChoiceChip("tl.pick.never",      PopNever,          () => SetPopNever(true),  PopShowChipW),
+                ChoiceChip("tl.pick.alwaysShow", PopAlways, () => SetPopNever(false), PopShowChipW),
+                ChoiceChip("tl.pick.never",      PopNever,  () => SetPopNever(true),  PopShowChipW),
             }, Gap: ChoiceChipGap),
         }, Gap: 6f),
-        // From: only while Always (a Never pick ignores its sources).
-        new ConditionalElement(() => !PopNever(), new RowElement(new HudElement[]
+        // From: only while Always (a Never pick ignores its sources; an unpicked row has no sources yet).
+        new ConditionalElement(PopAlways, new RowElement(new HudElement[]
         {
             PopLabel("tl.pick.from"),
             new RowElement(new HudElement[]
@@ -196,14 +233,26 @@ public sealed partial class Plugin
     private bool PopNever()
         => _popMembers != null && _selection.TryGetPick(_popMembers[0], _popDebuff, out bool never, out _) && never;
 
+    // Picked and not Never. An unpicked row (opened from its gear) is neither Always nor Never: no Show chip is on.
+    private bool PopAlways()
+        => _popMembers != null && _selection.TryGetPick(_popMembers[0], _popDebuff, out bool never, out _) && !never;
+
     private EffectFrom PopFrom()
         => _popMembers != null && _selection.TryGetPick(_popMembers[0], _popDebuff, out _, out var from) ? from : EffectFrom.None;
 
+    // From an unpicked (or partly picked) row this PICKS the whole group with that Show setting — every unpicked member
+    // gets a fresh pick (Always, all three sources) first, then the Never flag is applied to all of them.
     private void SetPopNever(bool never)
     {
         var m = _popMembers;
-        if (m == null || PopNever() == never) return;
-        foreach (int id in m) _selection.SetNever(id, _popDebuff, never);
+        if (m == null) return;
+        bool allPicked = GroupAllTracked(m, id => _selection.IsPicked(id, _popDebuff));
+        if (allPicked && PopNever() == never) return;
+        foreach (int id in m)
+        {
+            if (!_selection.IsPicked(id, _popDebuff)) _selection.Pick(id, _popDebuff);
+            _selection.SetNever(id, _popDebuff, never);
+        }
         _selection.Save(_selCfg);
         _selVersion++;
     }
@@ -222,11 +271,12 @@ public sealed partial class Plugin
     }
 
     // ── open / close ─────────────────────────────────────────────────────────────────────────────────────────────
-    // Re-clicking the open chip closes it; another chip re-targets it. Anchored under the chip, right-aligned to it.
+    // Opened from a row's chip or gear. Re-clicking the same group's chip / gear closes it; another row re-targets it.
+    // Anchored under the clicked button, right-aligned to it.
     private void TogglePickPopover(int slot, WindowRect r)
     {
         var m = SlotMembers(slot);
-        if (m == null || !SlotTicked(slot)) return;
+        if (m == null) return;   // the gear opens it on unpicked rows too
         if (_pickPopWindow.IsShown && ReferenceEquals(m, _popMembers)) { ClosePickPopover(); return; }
         _popMembers = m;
         _popDebuff = _activeTab == 0;

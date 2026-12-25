@@ -21,7 +21,8 @@ namespace Stellar.TargetLens;
 public sealed partial class Plugin
 {
     // Window: 520 wide (420 before the pick chip column: its 136 px of fixed row content would have left the name
-    // ≈ 70 px — house rule R18, widen rather than cram; the name keeps ≈ 166). FIXED height (WindowSpec.FixedHeight), so
+    // ≈ 70 px — house rule R18, widen rather than cram; the name kept ≈ 166, ≈ 138 since the 22 px row gear + gap,
+    // 2026-12-25). FIXED height (WindowSpec.FixedHeight), so
     // nothing it shows — search results, the empty note,
     // the Untick-all confirm, feedback — can grow or shrink it (house rule 14). Height = title bar 32 + body padding
     // 2×12 + header ≈42 + list panel (padding 16 + tab chips 24 + search 28 + 3 gaps of 6 ≈ 86, plus the list and the
