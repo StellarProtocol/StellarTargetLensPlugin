@@ -31,7 +31,6 @@ public sealed partial class Plugin
     private const float PillMinContrast  = 4.5f;    // tinted fills (Neutral) keep 4.5:1 labels
     private const float SolidMinContrast = 3.0f;    // accent text on its own wash / white on a solid accent tile: 3:1
     private const float AccentWashAlpha  = 0.22f;   // "on" chip / ticked row = 22% accent wash
-    private const float FlashWashAlpha   = 0.28f;   // the clicked row's green flash (house rule 13)
     private const float DangerWashAlpha  = 0.18f;   // a row the HUD HIDES ("All except ticked" picker mode)
     private const float HoverMix         = 0.10f;   // hover = 10% MenuText over the fill
 

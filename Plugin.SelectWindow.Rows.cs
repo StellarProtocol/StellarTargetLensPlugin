@@ -188,14 +188,11 @@ public sealed partial class Plugin
                 { Prebuild = true },
             new CellElement(new TextElement(() => SlotName(slot), Color: () => TextColor(), NoWrap: true) { Ellipsize = true },
                 Weight: 1f),
-            // Right column: muted ×N / "hidden", or for ~1 s after a click on this group the bold green "Added" /
-            // "Removed" (bold can't toggle live → two texts). Same fixed cell, so the swap never moves the name.
-            new CellElement(new ConditionalElement(() => SlotFlashing(slot),
-                new TextElement(SelFlashLabel, Color: () => SelFlashTextColor(), Align: TextAlign.Right, NoWrap: true,
-                    FontSize: 13) { Bold = true },
-                new TextElement(() => SlotRightLabel(slot), Color: () => MutedText(), Align: TextAlign.Right, NoWrap: true))
-                { Prebuild = true }, Width: SelValueColW),
-            // Pick chip (picked rows only) in a FIXED cell, so ticking never moves the name / right column.
+            // Right column: muted ×N / "hidden".
+            new CellElement(new TextElement(() => SlotRightLabel(slot), Color: () => MutedText(), Align: TextAlign.Right,
+                NoWrap: true), Width: SelValueColW),
+            // Pick chip (picked rows only) in a FIXED cell, so ticking never moves the name / right column. A tick shows
+            // it at once, an untick drops it — no "Added" / "Removed" flash (owner 2026-12-25: the chip is the feedback).
             new CellElement(new ConditionalElement(() => SlotTicked(slot), PickChip(slot)) { Prebuild = true },
                 Width: PickChipW),                   // Plugin.SelectWindow.Popover.cs
             new SpacerElement(2f, 1f),               // right inset
@@ -207,13 +204,10 @@ public sealed partial class Plugin
         CornerRadius = TileRadius, PaddingX = 0f, PaddingY = 0f,
     };
 
-    // Tile → accent wash (picked, Always or Never — the chip tells them apart) → green while its click flash runs; hover
-    // lightens whichever.
+    // Tile → accent wash (picked, Always or Never — the chip tells them apart); hover lightens either.
     private ColorRgba EffectTileFill(int slot)
     {
-        var fill = SlotFlashing(slot)  ? Over(SuccessColor() with { A = FlashWashAlpha }, TileColor())
-                 : !SlotTicked(slot)   ? TileColor()
-                 :                       Over(AccentColor() with { A = AccentWashAlpha }, TileColor());
+        var fill = !SlotTicked(slot) ? TileColor() : Over(AccentColor() with { A = AccentWashAlpha }, TileColor());
         return SelSlotHovered(slot) ? HoverFill(fill) : fill;
     }
 
@@ -292,6 +286,6 @@ public sealed partial class Plugin
         _selection.Save(_selCfg);
         _selVersion++;
         if (!on && ReferenceEquals(members, _popMembers)) ClosePickPopover();
-        OnEffectToggled(members, SelFiltNames[i], on);   // Plugin.SelectWindow.Feedback.cs — row flash + footer line
+        _untickConfirmAt = -1f;   // any other action dismisses a pending "Untick all" confirm
     }
 }
