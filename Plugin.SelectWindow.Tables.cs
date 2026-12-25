@@ -12,8 +12,8 @@ namespace Stellar.TargetLens;
 //
 // Rows are GROUPED by resolved display Name (same-name variants collapse into one row, mirroring CooldownBar):
 // _dtIds/_dtNames/_dtDescs hold one representative per group (first-seen member), _dtMembers holds every id
-// sharing that Name. Selection stays per-id — a group toggle just writes all member ids — so the HUD display
-// path (TargetEffectSelection.ShouldShow, per baseId) is unchanged.
+// sharing that Name, _dtHidden its game-hidden tag. Picks stay per-id — a group toggle writes all member ids — so the HUD
+// display path (TargetEffectSelection.ShouldShow, per baseId) is unchanged. Hidden rows are always listed (tagged).
 public sealed partial class Plugin
 {
     private const int SettingsPoolSize = 14;
@@ -23,11 +23,13 @@ public sealed partial class Plugin
     private string[] _dtNames     = Array.Empty<string>();
     private string[] _dtDescs     = Array.Empty<string>();
     private int[][]  _dtMembers   = Array.Empty<int[]>();   // all ids sharing each group's Name
+    private bool[]   _dtHidden    = Array.Empty<bool>();    // group is game-hidden (every member: no raw name or icon)
     private int      _dtCount     = 0;
     private int[]    _dtFiltIds   = Array.Empty<int>();
     private string[] _dtFiltNames = Array.Empty<string>();
     private string[] _dtFiltDescs = Array.Empty<string>();
     private int[][]  _dtFiltMembers = Array.Empty<int[]>();
+    private bool[]   _dtFiltHidden  = Array.Empty<bool>();
     private int      _dtFiltCount = 0;
     private string   _dtFilter    = "";
 
@@ -37,11 +39,13 @@ public sealed partial class Plugin
     private string[] _btNames     = Array.Empty<string>();
     private string[] _btDescs     = Array.Empty<string>();
     private int[][]  _btMembers   = Array.Empty<int[]>();   // all ids sharing each group's Name
+    private bool[]   _btHidden    = Array.Empty<bool>();
     private int      _btCount     = 0;
     private int[]    _btFiltIds   = Array.Empty<int>();
     private string[] _btFiltNames = Array.Empty<string>();
     private string[] _btFiltDescs = Array.Empty<string>();
     private int[][]  _btFiltMembers = Array.Empty<int[]>();
+    private bool[]   _btFiltHidden  = Array.Empty<bool>();
     private int      _btFiltCount = 0;
     private string   _btFilter    = "";
     private bool     _buffTabLoaded = false;
@@ -119,14 +123,11 @@ public sealed partial class Plugin
                 int id = (int)(piId?.GetValue(row) ?? 0);
                 if (id <= 0) continue;
                 string gameName = (string?)(piName?.GetValue(row)) ?? "";
-                // Show-hidden OFF (default): exclude the ~8000 internal/no-icon rows by filtering on the RAW game
-                // Name/Icon — same gate as CooldownBar. ON: keep every id>0 row. The DISPLAY label below still runs
-                // through the shared ResolveEffectLabel chain regardless.
-                if (!_showHidden)
-                {
-                    string icon = (string?)(piIcon?.GetValue(row)) ?? "";
-                    if (string.IsNullOrEmpty(gameName) || string.IsNullOrEmpty(icon)) continue;
-                }
+                // The picker ALWAYS lists the ~8000 internal/no-icon ("hidden") rows — a pick shows hidden or not — and
+                // tags them: hidden = an empty RAW game Name or Icon (same gate as CooldownBar). The DISPLAY label below
+                // still runs through the shared ResolveEffectLabel chain regardless.
+                string icon = (string?)(piIcon?.GetValue(row)) ?? "";
+                bool hidden = string.IsNullOrEmpty(gameName) || string.IsNullOrEmpty(icon);
                 string desc = ResolveEffectDescription(id, (string?)(piDesc?.GetValue(row)));
                 // Display name: the shared chain (Plugin.GameText.cs — override → live client-language name → English
                 // game text → "Buff <id>"), the same as the List rows and tooltip. This resolved label is BOTH the row
@@ -134,10 +135,10 @@ public sealed partial class Plugin
                 // member ID, not by this label, so a name change regroups rows without losing anything ticked.
                 string name = ResolveEffectLabel(id, gameName);
                 int buffType = (int)(piType?.GetValue(row) ?? -1);
-                (buffType == 0 ? dGroups : bGroups).Add(name, id, desc);
+                (buffType == 0 ? dGroups : bGroups).Add(name, id, desc, hidden);
             }
-            dGroups.Export(out _dtIds, out _dtNames, out _dtDescs, out _dtMembers, out _dtCount);
-            bGroups.Export(out _btIds, out _btNames, out _btDescs, out _btMembers, out _btCount);
+            dGroups.Export(out _dtIds, out _dtNames, out _dtDescs, out _dtMembers, out _dtHidden, out _dtCount);
+            bGroups.Export(out _btIds, out _btNames, out _btDescs, out _btMembers, out _btHidden, out _btCount);
             _services.Log.Info($"[Select] loaded {_dtCount} debuff groups, {_btCount} buff groups");
         }
         catch (Exception ex)
@@ -151,45 +152,46 @@ public sealed partial class Plugin
     private void ApplyDebuffTabFilter(string text)
     {
         _dtFilter = text ?? ""; _selScrollReset = true; _selVersion++;
-        SettingsFilterGroups(_dtFilter, _dtIds, _dtNames, _dtDescs, _dtMembers, _dtCount, _selection.IsDebuffTracked,
-            out _dtFiltIds, out _dtFiltNames, out _dtFiltDescs, out _dtFiltMembers, out _dtFiltCount);
+        SettingsFilterGroups(_dtFilter, _dtIds, _dtNames, _dtDescs, _dtMembers, _dtHidden, _dtCount, _isDebuffTrackedFn ??= id => _selection.IsPicked(id, true),
+            out _dtFiltIds, out _dtFiltNames, out _dtFiltDescs, out _dtFiltMembers, out _dtFiltHidden, out _dtFiltCount);
     }
 
     private void ApplyBuffTabFilter(string text)
     {
         _btFilter = text ?? ""; _selScrollReset = true; _selVersion++;
-        SettingsFilterGroups(_btFilter, _btIds, _btNames, _btDescs, _btMembers, _btCount, _selection.IsBuffTracked,
-            out _btFiltIds, out _btFiltNames, out _btFiltDescs, out _btFiltMembers, out _btFiltCount);
+        SettingsFilterGroups(_btFilter, _btIds, _btNames, _btDescs, _btMembers, _btHidden, _btCount, _isBuffTrackedFn ??= id => _selection.IsPicked(id, false),
+            out _btFiltIds, out _btFiltNames, out _btFiltDescs, out _btFiltMembers, out _btFiltHidden, out _btFiltCount);
     }
 
-    // Grouped filter (Buffs / Debuffs): search + tracked-floats-to-top behaviour, but each row is a Name-group.
-    // A group counts as "tracked" only when EVERY member id is tracked, and that predicate — not a single id —
-    // drives the sort. The member arrays are carried through so the toggle/tooltip can reach every id in the group.
+    // Grouped filter (Buffs / Debuffs): search + picked-floats-to-top behaviour, but each row is a Name-group.
+    // A group counts as "picked" only when EVERY member id is picked, and that predicate — not a single id — drives the
+    // sort. The member arrays (+ the hidden tag) are carried through so the toggle / chip / tooltip reach every id.
+    // Runs on a search edit / tab switch / load only (never per refresh).
     private static void SettingsFilterGroups(string text, int[] srcIds, string[] srcNames, string[] srcDescs,
-        int[][] srcMembers, int srcCount, Func<int, bool> isTracked,
-        out int[] ids, out string[] names, out string[] descs, out int[][] members, out int count)
+        int[][] srcMembers, bool[] srcHidden, int srcCount, Func<int, bool> isTracked,
+        out int[] ids, out string[] names, out string[] descs, out int[][] members, out bool[] hidden, out int count)
     {
         var q = text?.Trim() ?? "";
-        var ri = new List<int>(); var rn = new List<string>(); var rd = new List<string>(); var rm = new List<int[]>();
+        // Stable three-tier sort, top to bottom: (1) fully-picked groups, (2) curated "recommended" groups that are not
+        // fully picked, (3) everything else. Within each tier the source (first-seen) order holds.
+        var picked = new List<int>(); var rec = new List<int>(); var rest = new List<int>();
         for (int i = 0; i < srcCount; i++)
         {
             if (q.Length > 0 && srcNames[i].IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
-            ri.Add(srcIds[i]); rn.Add(srcNames[i]); rd.Add(srcDescs[i]); rm.Add(srcMembers[i]);
+            if (GroupAllTracked(srcMembers[i], isTracked)) picked.Add(i);
+            else if (IsRecommendedGroup(srcMembers[i]))   rec.Add(i);
+            else                                          rest.Add(i);
         }
-        // Stable three-tier sort, top to bottom: (1) fully-tracked groups, (2) curated "recommended" groups
-        // that are not fully tracked, (3) everything else. Within each tier the source (first-seen) order holds.
-        var tId = new List<int>(); var tN = new List<string>(); var tD = new List<string>(); var tM = new List<int[]>();
-        var rcId = new List<int>(); var rcN = new List<string>(); var rcD = new List<string>(); var rcM = new List<int[]>();
-        var xId = new List<int>(); var xN = new List<string>(); var xD = new List<string>(); var xM = new List<int[]>();
-        for (int i = 0; i < ri.Count; i++)
+        picked.AddRange(rec); picked.AddRange(rest);
+        count = picked.Count;
+        ids = new int[count]; names = new string[count]; descs = new string[count]; members = new int[count][];
+        hidden = new bool[count];
+        for (int k = 0; k < count; k++)
         {
-            if (GroupAllTracked(rm[i], isTracked))    { tId.Add(ri[i]);  tN.Add(rn[i]);  tD.Add(rd[i]);  tM.Add(rm[i]); }
-            else if (IsRecommendedGroup(rm[i]))       { rcId.Add(ri[i]); rcN.Add(rn[i]); rcD.Add(rd[i]); rcM.Add(rm[i]); }
-            else                                      { xId.Add(ri[i]);  xN.Add(rn[i]);  xD.Add(rd[i]);  xM.Add(rm[i]); }
+            int i = picked[k];
+            ids[k] = srcIds[i]; names[k] = srcNames[i]; descs[k] = srcDescs[i]; members[k] = srcMembers[i];
+            hidden[k] = srcHidden[i];
         }
-        tId.AddRange(rcId); tN.AddRange(rcN); tD.AddRange(rcD); tM.AddRange(rcM);
-        tId.AddRange(xId);  tN.AddRange(xN);  tD.AddRange(xD);  tM.AddRange(xM);
-        ids = tId.ToArray(); names = tN.ToArray(); descs = tD.ToArray(); members = tM.ToArray(); count = ids.Length;
     }
 
     // A group is "tracked" (toggle ON) only when every member id is tracked. A partially-tracked group — only
@@ -244,17 +246,19 @@ public sealed partial class Plugin
         private readonly List<string>    _names = new();
         private readonly List<string>    _descs = new();           // representative desc per group
         private readonly List<List<int>> _members = new();         // all ids sharing the Name
+        private readonly List<bool>      _hidden = new();          // every member game-hidden (an AND over the group)
 
-        public void Add(string name, int id, string desc)
+        public void Add(string name, int id, string desc, bool hidden)
         {
-            if (_index.TryGetValue(name, out int gi)) { _members[gi].Add(id); return; }
+            if (_index.TryGetValue(name, out int gi)) { _members[gi].Add(id); _hidden[gi] &= hidden; return; }
             _index[name] = _ids.Count;
-            _ids.Add(id); _names.Add(name); _descs.Add(desc); _members.Add(new List<int> { id });
+            _ids.Add(id); _names.Add(name); _descs.Add(desc); _members.Add(new List<int> { id }); _hidden.Add(hidden);
         }
 
-        public void Export(out int[] ids, out string[] names, out string[] descs, out int[][] members, out int count)
+        public void Export(out int[] ids, out string[] names, out string[] descs, out int[][] members, out bool[] hidden,
+            out int count)
         {
-            ids = _ids.ToArray(); names = _names.ToArray(); descs = _descs.ToArray();
+            ids = _ids.ToArray(); names = _names.ToArray(); descs = _descs.ToArray(); hidden = _hidden.ToArray();
             var m = new int[_members.Count][];
             for (int i = 0; i < _members.Count; i++) m[i] = _members[i].ToArray();
             members = m; count = _ids.Count;

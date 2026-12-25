@@ -9,7 +9,6 @@ namespace Stellar.TargetLens;
 /// The effect picker ("Target Effects"), house style (Stellar Design Language; user-approved prototype
 /// <c>_scratch\prototypes\targetlens-select-effects.html</c>, 2026-11-12). A fixed-size 420 px GlassMenu window:
 ///   ToolHeader: [40 px accent tile, white star] [bold "Target Effects" / muted "N debuffs · M buffs ticked"]
-///   SHOW panel: [Only the ticked ones] [All except ticked] … [?]  — the active tab's TrackMode
 ///   list panel: [Debuffs n] [Buffs n] … "filtered / total" · search + ✕ · the virtual list (or "No … match") · footer
 /// Rows (26 px tiles, whole row toggles the group): Plugin.SelectWindow.Rows.cs. Row flash, footer, "Untick all" +
 /// its inline confirm: Plugin.SelectWindow.Feedback.cs. Table load + grouping + filter: Plugin.SelectWindow.Tables.cs.
@@ -21,9 +20,10 @@ public sealed partial class Plugin
 {
     // Window: 420 wide, FIXED height (WindowSpec.FixedHeight), so nothing it shows — search results, the empty note,
     // the Untick-all confirm, feedback — can grow or shrink it (house rule 14). Height = title bar 32 + body padding
-    // 2×12 + header ≈42 + SHOW panel ≈64 + list panel (padding 16 + tab chips 24 + search 28 + 3 gaps of 6 ≈ 86, plus
-    // the list and the footer) + 2 gaps of 10 = 268 + list + footer. Normal footer 28 → the list gets ≈256 (9 rows);
-    // the confirm block (≈90) takes 62 px of that → ≈194 (7 rows). The list viewport is FLEXIBLE (no
+    // 2×12 + header ≈42 + list panel (padding 16 + tab chips 24 + search 28 + 3 gaps of 6 ≈ 86, plus the list and the
+    // footer) + 1 gap of 10 = 194 + list + footer. Normal footer 28 → the list gets ≈330 (11 rows; the SHOW mode panel
+    // of the old Include/Exclude model gave its ≈74 px to the list);
+    // the confirm block (≈90) takes 62 px of that → ≈268 (9 rows). The list viewport is FLEXIBLE (no
     // VirtualListElement.FixedHeight): its base height is 6 rows and it takes the column's spare height, so the
     // footer ↔ confirm swap moves the list's bottom edge, never the window's — and the content never runs taller than
     // the window (which would squeeze text too, WindowBuilder-Patterns "Fixed-height windows").
@@ -36,9 +36,6 @@ public sealed partial class Plugin
     // gap. Fixed: InputElement.Width wins over the row layout.
     private const float SelectInnerW       = SelectWindowWidth - 24f - 20f;
     private const float SelectSearchW      = SelectInnerW - IconButtonSize - SelectPanelGap;
-    // Mode chips: both the same width = the longest label in any locale (bold 13: id "Selain yang dicentang" ≈ 140,
-    // fil "Lahat maliban sa napili" ≈ 145) + padding; 2×168 + "?" 24 + 3 gaps of 4 = 372 ≤ 376 (house rule 10).
-    private const float ModeChipW          = 168f;
     // Tab chips "Debuffs 12": a right-aligned label box (longest: en / fil "Debuffs" ≈ 47 bold) + a left-aligned count
     // box (3 digits), so the seam stays put while the count changes and the chip never resizes.
     private const float TabChipLabelW      = 52f;
@@ -83,24 +80,8 @@ public sealed partial class Plugin
     private HudElement BuildSelectRoot() => new ColumnElement(new HudElement[]
     {
         ToolHeader("star-24.png", () => _loc.T("tl.window.select"), SelectStatus),
-        BuildSelectShowSection(),
         BuildSelectListSection(),
     }, Gap: SelectGap);
-
-    // SHOW: the two TrackMode choices for the ACTIVE tab + the round "?" (shared settings help popover).
-    private HudElement BuildSelectShowSection() => SectionPanel(() => _loc.T("tl.sub.show"),
-        () => _loc.T("tl.sel.showHint"), null, new HudElement[]
-        {
-            new RowElement(new HudElement[]
-            {
-                ChoiceChip("tl.sel.mode.only", () => ActiveTabMode() == TrackMode.IncludeOnly,
-                    () => SetActiveTabMode(TrackMode.IncludeOnly), ModeChipW),
-                ChoiceChip("tl.sel.mode.except", () => ActiveTabMode() == TrackMode.ExcludeBelow,
-                    () => SetActiveTabMode(TrackMode.ExcludeBelow), ModeChipW),
-                new SpacerElement(0f),   // flexible: the "?" lands on the panel's right edge
-                HelpDot("tl.sub.show", "tl.sel.help.mode", "tl.window.select"),
-            }, Gap: 4f),
-        });
 
     // The list panel: no text caption — its caption row IS the tab switch (two chips with live ticked counts) + the
     // muted "filtered / total" hint. Same panel look as SectionPanel.
@@ -182,17 +163,6 @@ public sealed partial class Plugin
     // The on-chip count: the accent label colour 20 % of the way to the chip wash (the prototype's opacity .8).
     private ColorRgba TabCountOnColor() => Mix(ChipOnText(), ChipOnFill(), 0.2f);
 
-    private TrackMode ActiveTabMode() => _activeTab == 0 ? _selection.DebuffMode : _selection.BuffMode;
-
-    private void SetActiveTabMode(TrackMode m)
-    {
-        if (ActiveTabMode() == m) return;
-        if (_activeTab == 0) _selection.SetDebuffMode(m);
-        else                 _selection.SetBuffMode(m);
-        _selection.Save(_selCfg);
-        CancelUntickAll();   // the confirm's consequence line depends on the mode
-    }
-
     private void SwitchSelectTab(int tab)
     {
         if (_activeTab == tab) return;
@@ -233,7 +203,7 @@ public sealed partial class Plugin
         _selectWindow.SetVisible(false);
         _selectCentre?.Stop();
         CancelUntickAll();
-        if (ReferenceEquals(_helpBodyKey, "tl.sel.help.mode")) CloseHelp();
+
     }
 
     // ── live text (each composed only when its inputs change) ─────────────────────────────────────────────────────

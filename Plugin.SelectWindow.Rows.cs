@@ -28,13 +28,12 @@ public sealed partial class Plugin
     private string[] SelFiltNames   => _activeTab == 0 ? _dtFiltNames   : _btFiltNames;
     private int[][]  SelFiltMembers => _activeTab == 0 ? _dtFiltMembers : _btFiltMembers;
     private string   SelFilter      => _activeTab == 0 ? _dtFilter      : _btFilter;
-    private bool     SelExcludeMode => ActiveTabMode() == TrackMode.ExcludeBelow;
 
     // Bound once (a method-group conversion allocates a delegate each time it is written).
     private Func<int, bool>? _isDebuffTrackedFn, _isBuffTrackedFn;
     private Func<int, bool> SelIsTracked => _activeTab == 0
-        ? _isDebuffTrackedFn ??= _selection.IsDebuffTracked
-        : _isBuffTrackedFn ??= _selection.IsBuffTracked;
+        ? _isDebuffTrackedFn ??= id => _selection.IsPicked(id, true)
+        : _isBuffTrackedFn ??= id => _selection.IsPicked(id, false);
 
     // ── ticked GROUP counts per tab (header status, tab chips, footer, confirm) ──────────────────────────────────
     // A group counts once it is fully ticked (the row's tick box). Recounted only when _selVersion moved (a click, a
@@ -45,9 +44,9 @@ public sealed partial class Plugin
     {
         if (_tickCountVer == _selVersion) return;
         _tickCountVer = _selVersion;
-        if (!_buffTabLoaded) { _dtTicked = _selection.DebuffCount; _btTicked = _selection.BuffCount; return; }
-        _dtTicked = CountTicked(_dtMembers, _dtCount, _isDebuffTrackedFn ??= _selection.IsDebuffTracked);
-        _btTicked = CountTicked(_btMembers, _btCount, _isBuffTrackedFn ??= _selection.IsBuffTracked);
+        if (!_buffTabLoaded) { _dtTicked = _selection.PickCount(true); _btTicked = _selection.PickCount(false); return; }
+        _dtTicked = CountTicked(_dtMembers, _dtCount, _isDebuffTrackedFn ??= id => _selection.IsPicked(id, true));
+        _btTicked = CountTicked(_btMembers, _btCount, _isBuffTrackedFn ??= id => _selection.IsPicked(id, false));
     }
 
     private static int CountTicked(int[][] members, int count, Func<int, bool> isTracked)
@@ -92,7 +91,7 @@ public sealed partial class Plugin
 
     private bool SlotTicked(int slot)      { BindSlot(slot); return _slotTicked[slot]; }
     private bool SlotRecommended(int slot) { BindSlot(slot); return _slotRec[slot]; }
-    private bool SlotHidden(int slot)      => SelExcludeMode && SlotTicked(slot);   // the HUD hides this group
+    private bool SlotHidden(int slot)      => false;   // game-hidden group tag: wired with the picker rework
 
     // ── the tile ──────────────────────────────────────────────────────────────────────────────────────────────────
     private HudElement BuildEffectTile(int slot) => new BubbleElement(new SelectableElement(
@@ -137,7 +136,6 @@ public sealed partial class Plugin
     {
         var fill = SlotFlashing(slot)  ? Over(SuccessColor() with { A = FlashWashAlpha }, TileColor())
                  : !SlotTicked(slot)   ? TileColor()
-                 : SelExcludeMode      ? Over(DangerColor() with { A = DangerWashAlpha }, TileColor())
                  :                       Over(AccentColor() with { A = AccentWashAlpha }, TileColor());
         return SelSlotHovered(slot) ? HoverFill(fill) : fill;
     }
@@ -148,12 +146,12 @@ public sealed partial class Plugin
     private HudElement EffectTickBox(int slot) => new CellElement(new BubbleElement(new RowElement(new HudElement[]
         {
             new SpacerElement(0f, SelCheckBoxSize),
-            new TextElement(() => !SlotTicked(slot) ? string.Empty : SelExcludeMode ? "✕" : "✓",
-                () => EnsureContrast(White, SelExcludeMode ? DangerColor() : AccentColor(), SolidMinContrast),
+            new TextElement(() => !SlotTicked(slot) ? string.Empty : "✓",
+                () => EnsureContrast(White, AccentColor(), SolidMinContrast),
                 Width: SelCheckBoxSize, Align: TextAlign.Center, NoWrap: true) { Height = SelCheckBoxSize },
         }, Gap: 0.01f, Justify: RowJustify.Center))
     {
-        FillColorFn = () => Fade(!SlotTicked(slot) ? NeutralFill() : SelExcludeMode ? DangerColor() : AccentColor()),
+        FillColorFn = () => Fade(!SlotTicked(slot) ? NeutralFill() : AccentColor()),
         CornerRadius = 4f, PaddingX = 0f, PaddingY = 0f,
     }, Width: SelCheckBoxSize);
 
@@ -210,8 +208,8 @@ public sealed partial class Plugin
         bool on = !GroupAllTracked(members, SelIsTracked);
         foreach (int id in members)
         {
-            if (_activeTab == 0) _selection.SetDebuff(id, on);
-            else                 _selection.SetBuff(id, on);
+            if (on) _selection.Pick(id, _activeTab == 0);
+            else    _selection.Unpick(id, _activeTab == 0);
         }
         _selection.Save(_selCfg);
         _selVersion++;

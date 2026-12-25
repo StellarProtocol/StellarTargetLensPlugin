@@ -73,11 +73,11 @@ public sealed partial class Plugin
     private string UntickQuestion() => _selConfirmFmt.Get(
         _loc.T(_activeTab == 0 ? "tl.sel.confirm.debuffs" : "tl.sel.confirm.buffs"), SelActiveTicked);
 
-    // What the HUD does once nothing is ticked depends on the mode: "Only the ticked ones" → it shows none of this
-    // kind; "All except ticked" → nothing is hidden any more.
-    private string UntickConsequence() => _loc.T(SelExcludeMode
-        ? (_activeTab == 0 ? "tl.sel.consequence.exceptDebuffs" : "tl.sel.consequence.exceptBuffs")
-        : (_activeTab == 0 ? "tl.sel.consequence.onlyDebuffs"   : "tl.sel.consequence.onlyBuffs"));
+    // What the HUD does once nothing of this type is picked depends on its "Show all" switch: on → the automatic part
+    // decides (no Always / Never exceptions left); off → it shows none of this type.
+    private string UntickConsequence() => _loc.T(_activeTab == 0
+        ? (_selection.ShowAllDebuffs ? "tl.sel.consequence.autoDebuffs" : "tl.sel.consequence.noneDebuffs")
+        : (_selection.ShowAllBuffs   ? "tl.sel.consequence.autoBuffs"   : "tl.sel.consequence.noneBuffs"));
 
     // ── row flash ─────────────────────────────────────────────────────────────────────────────────────────────────
     private bool SlotFlashing(int slot)
@@ -118,8 +118,7 @@ public sealed partial class Plugin
     {
         _untickConfirmAt = -1f;
         bool debuffs = _activeTab == 0;
-        if (debuffs) _selection.ClearDebuffs();
-        else         _selection.ClearBuffs();
+        _selection.ClearPicks(debuffs);
         _selection.Save(_selCfg);
         if (debuffs) ApplyDebuffTabFilter(_dtFilter);   // also bumps _selVersion → counts + row caches recompute
         else         ApplyBuffTabFilter(_btFilter);

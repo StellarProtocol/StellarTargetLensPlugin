@@ -19,11 +19,6 @@ public sealed partial class Plugin
 {
     private IWindowControl _settingsWindow = null!;   // registered in RegisterSettings(); drained via _windows
     private IDisposable    _launcherEntry  = null!;   // desktop launcher tile; disposed in Dispose()
-    private bool           _showMine    = true;       // config-backed: include effects the local player applied
-    private bool           _showOthers  = true;       // config-backed: include effects a third party applied
-    private bool           _showMonster = true;       // config-backed: include the target's own + unknown-source effects
-    private bool           _showHidden  = true;       // config-backed: list + show internal/no-icon buffs (default ON)
-    private bool           _hidePermanent = true;     // config-backed: drop permanent / no-timer effects (default ON)
 
     // Debounced List-scale rebuild. SliderElement exposes only a continuous Set (no release/commit callback), so a
     // live drag fires SetListScale many times/sec. Rebuilding the buff-list window (Remove()+Register()) on EVERY
@@ -126,18 +121,33 @@ public sealed partial class Plugin
         _cfg.Save();
     }
 
-    // Master "Show hidden effects" toggle. Persists, flips the tracker's list source (full vs display-filtered),
-    // and invalidates the lazily-loaded picker tables so an already-open Select window repopulates live — the
-    // Name/Icon filter in LoadSelectBuffTable depends on this flag.
-    private void SetShowHidden(bool on)
+    // ── Target Effects filters (the visibility model, TargetEffectSelection) ────────────────────────────────────────
+    // Each takes effect on the tracker's next refresh (RebuildLists asks _selection per row) — nothing to push.
+    // Show all / Show hidden are per type and live in the "select" section; the global FROM filter + Hide permanent
+    // keep their old "settings" keys and now filter the automatic part only.
+    private void SetShowAll(bool debuff, bool on)
     {
-        _showHidden = on;
-        _cfg.Set<bool>("show_hidden", on);
-        _cfg.Save();
-        _targetBuff.ShowHidden = on;
-        _buffTabLoaded = false;
-        EnsureBuffTabLoaded();
-        ApplyDebuffTabFilter(_dtFilter);
-        ApplyBuffTabFilter(_btFilter);
+        _selection.SetShowAll(debuff, on);
+        _selection.Save(_selCfg);
+    }
+
+    private void SetShowHiddenItems(bool debuff, bool on)
+    {
+        _selection.SetShowHidden(debuff, on);
+        _selection.Save(_selCfg);
+    }
+
+    private void SetAutoFrom(EffectSource source, bool on)
+    {
+        if (source == EffectSource.Mine) _selection.AutoMine = on;
+        else if (source == EffectSource.Other) _selection.AutoOthers = on;
+        else _selection.AutoMonster = on;
+        _selection.SaveAuto(_cfg);
+    }
+
+    private void SetHidePermanent(bool on)
+    {
+        _selection.HidePermanent = on;
+        _selection.SaveAuto(_cfg);
     }
 }

@@ -91,35 +91,14 @@ public sealed partial class Plugin
             // The List window's plate (navy fill + gold ring) opacity; 0 % = floating. Live, saved once the drag settles.
             PercentSliderRow("tl.row.bgOpacity", "tl.help.bgOpacity", "tl.section.buffs", () => _overlayBg[OvEffects], SetOverlayBg(OvEffects), on),
             SubCaption("tl.sub.show", on),
-            ChipRow("tl.row.byMe", "tl.help.byMe", "tl.section.buffs", () => _showMine, v =>
-            {
-                _showMine = v;
-                _targetBuff.ShowMine = v;
-                _cfg.Set<bool>("show_mine", v);
-                _cfg.Save();
-            }, on),
-            ChipRow("tl.row.byOthers", "tl.help.byOthers", "tl.section.buffs", () => _showOthers, v =>
-            {
-                _showOthers = v;
-                _targetBuff.ShowOthers = v;
-                _cfg.Set<bool>("show_others", v);
-                _cfg.Save();
-            }, on),
-            ChipRow("tl.row.monster", "tl.help.monster", "tl.section.buffs", () => _showMonster, v =>
-            {
-                _showMonster = v;
-                _targetBuff.ShowMonster = v;
-                _cfg.Set<bool>("show_monster", v);
-                _cfg.Save();
-            }, on),
-            ChipRow("tl.row.hidden", "tl.help.hidden", "tl.section.buffs", () => _showHidden, SetShowHidden, on),
-            ChipRow("tl.row.hidePermanent", "tl.help.hidePermanent", "tl.section.buffs", () => _hidePermanent, v =>
-            {
-                _hidePermanent = v;
-                _targetBuff.HidePermanent = v;
-                _cfg.Set<bool>("hide_permanent", v);
-                _cfg.Save();
-            }, on),
+            ChipRow("tl.row.byMe", "tl.help.byMe", "tl.section.buffs", () => _selection.AutoMine,
+                v => SetAutoFrom(EffectSource.Mine, v), on),
+            ChipRow("tl.row.byOthers", "tl.help.byOthers", "tl.section.buffs", () => _selection.AutoOthers,
+                v => SetAutoFrom(EffectSource.Other, v), on),
+            ChipRow("tl.row.monster", "tl.help.monster", "tl.section.buffs", () => _selection.AutoMonster,
+                v => SetAutoFrom(EffectSource.MonsterOrUnknown, v), on),
+            ChipRow("tl.row.hidePermanent", "tl.help.hidePermanent", "tl.section.buffs", () => _selection.HidePermanent,
+                SetHidePermanent, on),
             SelectEffectsRow(on),
         });
     }

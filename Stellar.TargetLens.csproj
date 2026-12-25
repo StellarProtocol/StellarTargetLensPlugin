@@ -49,6 +49,9 @@
 
   <ItemGroup>
     <Compile Remove="resources/**" />
+    <!-- Unit tests (tests/Stellar.TargetLens.Tests) are their own project; never compile them into the plugin. -->
+    <Compile Remove="tests/**/*.cs" />
+    <InternalsVisibleTo Include="Stellar.TargetLens.Tests" />
   </ItemGroup>
 
   <!-- i18n: consumes IPluginServices.Localization. The framework AUTO-loads each catalog by the
