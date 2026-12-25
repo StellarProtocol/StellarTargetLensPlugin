@@ -40,22 +40,23 @@ public sealed partial class Plugin
 
     // ── ticked GROUP counts per tab (header status, tab chips, footer, confirm) ──────────────────────────────────
     // A group counts once it is fully ticked (the row's tick box). Recounted only when _selVersion moved (a click, a
-    // load, a re-filter) — a walk over the groups, never per refresh. Before the tables load, the raw id counts stand in.
-    // Also split into Always / Never (the Settings "N always · M never" status): a group's Show is its first member's
-    // (a group's members are always written together).
+    // load, a re-filter) — a walk over the groups, never per refresh. Before the tables load, the picked-group counts
+    // (EnsurePickGroupCounts) stand in — never the raw id counts, which read e.g. 27 for 12 groups.
+    // A group's Show is its first member's (a group's members are always written together).
     private int _tickCountVer = -1, _dtTicked, _btTicked, _dtAlways, _dtNever, _btAlways, _btNever;
 
     private void EnsureTickCounts()
     {
         if (_tickCountVer == _selVersion) return;
-        _tickCountVer = _selVersion;
         if (!_buffTabLoaded)
         {
-            _selection.CountPicks(true, out _dtAlways, out _dtNever);
-            _selection.CountPicks(false, out _btAlways, out _btNever);
+            if (!EnsurePickGroupCounts()) return;   // not countable yet → keep the old values, retry next call
+            _tickCountVer = _selVersion;
+            _dtAlways = _pgDtAlways; _dtNever = _pgDtNever; _btAlways = _pgBtAlways; _btNever = _pgBtNever;
             _dtTicked = _dtAlways + _dtNever; _btTicked = _btAlways + _btNever;
             return;
         }
+        _tickCountVer = _selVersion;
         CountTicked(_dtMembers, _dtCount, true, out _dtAlways, out _dtNever);
         CountTicked(_btMembers, _btCount, false, out _btAlways, out _btNever);
         _dtTicked = _dtAlways + _dtNever; _btTicked = _btAlways + _btNever;
@@ -72,6 +73,55 @@ public sealed partial class Plugin
             _selection.TryGetPick(members[i][0], debuff, out bool nv, out _);
             if (nv) never++; else always++;
         }
+    }
+
+    // ── picked NAME-GROUP counts without the picker's table (Settings "N always · M never") ───────────────────────
+    // The picker groups ~all BuffTableBase rows by display label, which is too heavy for the login / Settings path. The
+    // status only needs the PICKED ids' groups, so each picked id is keyed by the same label the picker groups by
+    // (live table Name via BuffTrackPatch's cached row lookup → ResolveEffectLabel); ids the picker would not list under
+    // that type (no row / other BuffType) are skipped. Matches the picker's header whenever no group is half-picked
+    // (only an old per-id config can do that — the picker then reads the group unticked while this counts it).
+    // Recounted only when _selVersion moved (a pick change, a table load, GameText Ready) — tens of row lookups, never
+    // per refresh. "Countable" = the game's buff table answers AND every label that needs the framework's game text has
+    // it; until then the status stays blank (retried ≤1 Hz) so it never shows a number that changes once both are in.
+    private const float PickGroupRetryS = 1f;
+    private int   _pgVer = -1, _pgDtAlways, _pgDtNever, _pgBtAlways, _pgBtNever;
+    private bool  _pgKnown, _pgNeedsText;
+    private float _pgRetryAt = float.MinValue;
+    private readonly System.Collections.Generic.Dictionary<string, bool> _pgScratch = new(StringComparer.Ordinal);
+    private Func<int, bool, string?>? _pgKeyFn;   // bound once
+
+    private bool EnsurePickGroupCounts()
+    {
+        if (_pgVer == _selVersion && (_pgKnown || _services.Framework.TimeNow < _pgRetryAt)) return _pgKnown;
+        _pgVer = _selVersion;
+        _pgKnown = false;
+        if (_selection.PickCount(true) + _selection.PickCount(false) == 0)
+        {
+            _pgDtAlways = _pgDtNever = _pgBtAlways = _pgBtNever = 0;
+            return _pgKnown = true;
+        }
+        _pgRetryAt = _services.Framework.TimeNow + PickGroupRetryS;
+        if (!BuffTrackPatch.BuffTableReady()) return false;
+        _pgNeedsText = false;
+        _pgKeyFn ??= PickGroupKey;
+        _selection.CountPickGroups(true,  _pgKeyFn, _pgScratch, out int da, out int dn);
+        _selection.CountPickGroups(false, _pgKeyFn, _pgScratch, out int ba, out int bn);
+        if (_pgNeedsText) return false;   // a label would still change once the framework's game text is ready
+        _pgDtAlways = da; _pgDtNever = dn; _pgBtAlways = ba; _pgBtNever = bn;
+        return _pgKnown = true;
+    }
+
+    // The picker's grouping key for one picked id: null = the picker does not list it under this type.
+    private string? PickGroupKey(int id, bool debuff)
+    {
+        BuffTrackPatch.LookupBuff(id, out var gameName, out int buffType, out _);
+        if (buffType < 0 || (buffType == 0) != debuff) return null;
+        var gt = _services.GameText;
+        if (!gt.IsReady && (string.IsNullOrEmpty(gameName) || gt.IsPlaceholderName(gameName))
+            && !EffectOverrides.ContainsKey(id))
+            _pgNeedsText = true;
+        return ResolveEffectLabel(id, gameName);
     }
 
     private int SelActiveTicked { get { EnsureTickCounts(); return _activeTab == 0 ? _dtTicked : _btTicked; } }

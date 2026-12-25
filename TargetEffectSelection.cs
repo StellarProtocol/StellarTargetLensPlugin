@@ -139,6 +139,29 @@ internal sealed partial class TargetEffectSelection
         foreach (var f in Map(debuff).Values) { if ((f & NeverBit) != 0) never++; else always++; }
     }
 
+    /// <summary>
+    /// Always / Never counts of a type per NAME GROUP — the unit the Select Effects picker lists and counts — without
+    /// the picker's full table: only the picked ids are keyed. <paramref name="groupKey"/>(id, debuff) returns the id's
+    /// group key (its display label), or null when the picker would not list it under this type (no table row / other
+    /// type) — such an id is not counted. A group is Never only when every picked member is Never (the UI always writes
+    /// a group's members together, so a mixed group is unreachable). <paramref name="scratch"/> is reused (cleared here)
+    /// so a recount allocates nothing. Walks the picks — call on a change, never per refresh.
+    /// </summary>
+    public void CountPickGroups(bool debuff, Func<int, bool, string?> groupKey, Dictionary<string, bool> scratch,
+        out int always, out int never)
+    {
+        scratch.Clear();
+        foreach (var kv in Map(debuff))
+        {
+            string? key = groupKey(kv.Key, debuff);
+            if (key == null) continue;
+            bool isNever = (kv.Value & NeverBit) != 0;
+            scratch[key] = scratch.TryGetValue(key, out bool wasNever) ? wasNever && isNever : isNever;
+        }
+        always = never = 0;
+        foreach (var nv in scratch.Values) { if (nv) never++; else always++; }
+    }
+
     public bool HasAlwaysPicks => _alwaysPicks > 0;
 
     /// <summary>

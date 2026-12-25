@@ -139,6 +139,42 @@ public class VisibilityModelTests
         Assert.Equal(0, s.PickCount(true));
     }
 
+    // The Settings status counts NAME GROUPS (as the picker lists them), not ids: 27 picked ids in 12 groups read 12.
+    [Fact]
+    public void CountPickGroups_CountsGroupsNotIds()
+    {
+        var s = new TargetEffectSelection();
+        var scratch = new System.Collections.Generic.Dictionary<string, bool>();
+        // Debuffs: 9 groups of 3 ids each = 27 ids.
+        for (int g = 0; g < 9; g++) for (int k = 0; k < 3; k++) s.Pick(1000 + g * 10 + k, true);
+        // Buffs: 3 groups (2 + 2 + 1 ids), one of them Never.
+        foreach (int id in new[] { 2000, 2001, 2010, 2011, 2020 }) s.Pick(id, false);
+        s.SetNever(2020, false, true);
+        string Key(int id, bool debuff) => "G" + (id / 10);
+
+        s.CountPickGroups(true, Key, scratch, out int da, out int dn);
+        Assert.Equal(9, da); Assert.Equal(0, dn);
+        Assert.Equal(27, s.PickCount(true));                      // the raw id count the old status showed
+        s.CountPickGroups(false, Key, scratch, out int ba, out int bn);
+        Assert.Equal(2, ba); Assert.Equal(1, bn);
+    }
+
+    [Fact]
+    public void CountPickGroups_SkipsUnlistedIds_AndMixedGroupReadsAlways()
+    {
+        var s = new TargetEffectSelection();
+        var scratch = new System.Collections.Generic.Dictionary<string, bool>();
+        s.Pick(1, false); s.Pick(2, false); s.Pick(3, false); s.Pick(99, false);
+        s.SetNever(1, false, true);                               // group "A" = {1 Never, 2 Always} → Always
+        s.SetNever(3, false, true);                               // group "B" = {3 Never} → Never
+        string? Key(int id, bool debuff) => id switch { 1 or 2 => "A", 3 => "B", _ => null };   // 99: no table row
+
+        s.CountPickGroups(false, Key, scratch, out int always, out int never);
+        Assert.Equal(1, always); Assert.Equal(1, never);
+        s.CountPickGroups(true, Key, scratch, out always, out never);   // scratch is reused (cleared)
+        Assert.Equal(0, always); Assert.Equal(0, never);
+    }
+
     [Fact]
     public void SaveLoad_RoundTrips_PicksAndSwitches()
     {

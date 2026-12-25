@@ -153,14 +153,16 @@ public sealed partial class Plugin
             Color: () => On(enabled) ? MutedText() : DisabledLabel(PanelColor()), NoWrap: true)
             { Ellipsize = true }, Weight: 1f));
 
-    // "N always · M never" — the picked GROUP counts (EnsureTickCounts, Plugin.SelectWindow.Rows.cs: recounted only when a
-    // pick changes; per id until the picker's tables have loaded). FmtCache → no allocation per refresh.
+    // "N always · M never" — the picked NAME-GROUP counts, the same unit the picker lists (EnsurePickGroupCounts,
+    // Plugin.SelectWindow.Rows.cs: keyed off the picked ids only, so it is right from login without loading the picker's
+    // table, and recounted only when a pick changes). Blank until countable — never a number that later changes.
+    // FmtCache → no allocation per refresh.
     private readonly FmtCache _picksStatusFmt = new();
 
     private string SelectPicksStatus()
     {
-        EnsureTickCounts();
-        return _picksStatusFmt.Get(_loc.T("tl.desc.picks"), _dtAlways + _btAlways, _dtNever + _btNever);
+        if (!EnsurePickGroupCounts()) return string.Empty;
+        return _picksStatusFmt.Get(_loc.T("tl.desc.picks"), _pgDtAlways + _pgBtAlways, _pgDtNever + _pgBtNever);
     }
 
     // Right-column sections show a muted "off" hint in the caption while switched off (prototype CAST BAR state).
