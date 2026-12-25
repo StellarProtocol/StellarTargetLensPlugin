@@ -6,8 +6,8 @@ namespace Stellar.TargetLens;
 
 // Settings window body, house style — the approved prototype's "PROPOSED" block (targetlens-settings.html):
 //   ToolHeader: [40 px accent tile, white crosshair] [bold "Target Lens" / muted "N of 6 overlays on"]
-//   left column : TARGET HUD (header chip + bar size) · BUFFS / DEBUFFS (header chip, Show title, Size, opacity, SHOW filters,
-//                 Select)
+//   left column : TARGET HUD (header chip + bar size) · BUFFS / DEBUFFS (header chip, Show title, Size, opacity,
+//                 SHOW AUTOMATICALLY, AUTOMATIC: FROM, Select)
 //   right column: THREAT / AGGRO · CAST BAR · BOSS SKILL TIMERS · NEARBY MONSTERS (each: header On/Off chip + rows)
 // Every side effect is the one the old checkbox window had (same config keys, same SetVisible calls, same debounced
 // scale setters) — only the controls changed. Built ONCE; every Func re-pulls live state on the capped refresh.
@@ -71,7 +71,7 @@ public sealed partial class Plugin
 
     // BUFFS / DEBUFFS: header On/Off chip like the right-column sections (on = the Target Effects window, buff_style 1;
     // off = no effect display, 2). Live: SetBuffsOn flips the window's visibility. While off, EVERY row is recessed
-    // (values kept), the SHOW filters and the effect picker included.
+    // (values kept), the Show all / FROM filters and the effect picker included.
     private HudElement BuildBuffsSection()
     {
         Func<bool> on = () => _buffStyle == 1;
@@ -90,7 +90,19 @@ public sealed partial class Plugin
             SliderRow("tl.row.size", "tl.help.buffSize", "tl.section.buffs", () => _listScale, SetListScale, on),
             // The List window's plate (navy fill + gold ring) opacity; 0 % = floating. Live, saved once the drag settles.
             PercentSliderRow("tl.row.bgOpacity", "tl.help.bgOpacity", "tl.section.buffs", () => _overlayBg[OvEffects], SetOverlayBg(OvEffects), on),
-            SubCaption("tl.sub.show", on),
+            // SHOW AUTOMATICALLY (owner-approved Show-all model): per type, a Show all chip + an indented Show hidden items
+            // sub-row, recessed while its parent is Off. Picked effects (Select effects…) override both.
+            SubCaption("tl.sub.showAuto", enabled: on),
+            ChipRow("tl.row.showAllDebuffs", "tl.help.showAllDebuffs", "tl.section.buffs", () => _selection.ShowAllDebuffs,
+                v => SetShowAll(true, v), on),
+            SubChipRow("tl.row.showHiddenItems", "tl.help.showHiddenItems", "tl.section.buffs",
+                () => _selection.ShowHiddenDebuffs, v => SetShowHiddenItems(true, v), () => on() && _selection.ShowAllDebuffs),
+            ChipRow("tl.row.showAllBuffs", "tl.help.showAllBuffs", "tl.section.buffs", () => _selection.ShowAllBuffs,
+                v => SetShowAll(false, v), on),
+            SubChipRow("tl.row.showHiddenItems", "tl.help.showHiddenItems", "tl.section.buffs",
+                () => _selection.ShowHiddenBuffs, v => SetShowHiddenItems(false, v), () => on() && _selection.ShowAllBuffs),
+            // AUTOMATIC: FROM — the old SHOW filters, same keys; they now filter only the automatic part.
+            SubCaption("tl.sub.autoFrom", "tl.hint.globalFilter", on),
             ChipRow("tl.row.byMe", "tl.help.byMe", "tl.section.buffs", () => _selection.AutoMine,
                 v => SetAutoFrom(EffectSource.Mine, v), on),
             ChipRow("tl.row.byOthers", "tl.help.byOthers", "tl.section.buffs", () => _selection.AutoOthers,

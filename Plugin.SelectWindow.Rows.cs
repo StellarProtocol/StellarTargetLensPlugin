@@ -38,22 +38,37 @@ public sealed partial class Plugin
     // ── ticked GROUP counts per tab (header status, tab chips, footer, confirm) ──────────────────────────────────
     // A group counts once it is fully ticked (the row's tick box). Recounted only when _selVersion moved (a click, a
     // load, a re-filter) — a walk over the groups, never per refresh. Before the tables load, the raw id counts stand in.
-    private int _tickCountVer = -1, _dtTicked, _btTicked;
+    // Also split into Always / Never (the Settings "N always · M never" status): a group's Show is its first member's
+    // (a group's members are always written together).
+    private int _tickCountVer = -1, _dtTicked, _btTicked, _dtAlways, _dtNever, _btAlways, _btNever;
 
     private void EnsureTickCounts()
     {
         if (_tickCountVer == _selVersion) return;
         _tickCountVer = _selVersion;
-        if (!_buffTabLoaded) { _dtTicked = _selection.PickCount(true); _btTicked = _selection.PickCount(false); return; }
-        _dtTicked = CountTicked(_dtMembers, _dtCount, _isDebuffTrackedFn ??= id => _selection.IsPicked(id, true));
-        _btTicked = CountTicked(_btMembers, _btCount, _isBuffTrackedFn ??= id => _selection.IsPicked(id, false));
+        if (!_buffTabLoaded)
+        {
+            _selection.CountPicks(true, out _dtAlways, out _dtNever);
+            _selection.CountPicks(false, out _btAlways, out _btNever);
+            _dtTicked = _dtAlways + _dtNever; _btTicked = _btAlways + _btNever;
+            return;
+        }
+        CountTicked(_dtMembers, _dtCount, true, out _dtAlways, out _dtNever);
+        CountTicked(_btMembers, _btCount, false, out _btAlways, out _btNever);
+        _dtTicked = _dtAlways + _dtNever; _btTicked = _btAlways + _btNever;
     }
 
-    private static int CountTicked(int[][] members, int count, Func<int, bool> isTracked)
+    private void CountTicked(int[][] members, int count, bool debuff, out int always, out int never)
     {
-        int n = 0;
-        for (int i = 0; i < count; i++) if (GroupAllTracked(members[i], isTracked)) n++;
-        return n;
+        always = never = 0;
+        var isPicked = debuff ? _isDebuffTrackedFn ??= id => _selection.IsPicked(id, true)
+                              : _isBuffTrackedFn ??= id => _selection.IsPicked(id, false);
+        for (int i = 0; i < count; i++)
+        {
+            if (!GroupAllTracked(members[i], isPicked)) continue;
+            _selection.TryGetPick(members[i][0], debuff, out bool nv, out _);
+            if (nv) never++; else always++;
+        }
     }
 
     private int SelActiveTicked { get { EnsureTickCounts(); return _activeTab == 0 ? _dtTicked : _btTicked; } }

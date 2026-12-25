@@ -106,9 +106,10 @@ public sealed partial class Plugin
             HelpDot(labelKey, helpKey, sectionKey));
     }
 
-    // Small muted UPPERCASE sub-caption inside a panel ("SHOW"); re-uppercased only on a language change.
-    // `enabled` (optional, polled): false = the section is off → the caption fades like a recessed row's label.
-    private HudElement SubCaption(string key, Func<bool>? enabled = null)
+    // Small muted UPPERCASE sub-caption inside a panel ("SHOW AUTOMATICALLY") + an optional right-aligned muted hint
+    // ("global filter", like a SectionPanel caption's hint); re-uppercased only on a language change.
+    // `enabled` (optional, polled): false = the section is off → caption + hint fade like a recessed row's label.
+    private HudElement SubCaption(string key, string? hintKey = null, Func<bool>? enabled = null)
     {
         string? src = null, upper = string.Empty;
         string Text()
@@ -117,17 +118,50 @@ public sealed partial class Plugin
             if (!string.Equals(c, src, StringComparison.Ordinal)) { src = c; upper = c.ToUpperInvariant(); }
             return upper;
         }
-        return new TextElement(Text, Color: () => On(enabled) ? MutedText() : DisabledLabel(PanelColor()), NoWrap: true,
+        var caption = new TextElement(Text, Color: () => On(enabled) ? MutedText() : DisabledLabel(PanelColor()), NoWrap: true,
             FontSize: 11) { Bold = true };
+        if (hintKey == null) return caption;
+        return new RowElement(new HudElement[]
+        {
+            caption,
+            new SpacerElement(0f),   // flexible: the hint sits on the panel's right edge
+            new TextElement(() => _loc.T(hintKey), Color: () => On(enabled) ? MutedText() : DisabledLabel(PanelColor()),
+                NoWrap: true),
+        }, Gap: 6f);
     }
 
-    // [Select effects…] + muted "Pick which ones appear". Opens the existing effect picker centred on this window.
-    // `enabled` false (section off) = recessed pill (click swallowed) + faded description.
+    // An indented sub-setting under a parent chip row ("Show hidden items" under "Show all debuffs"): ~18 px indent
+    // (a fixed 12 px spacer + the 6 px row gap), a slightly muted label, NO connector line (owner choice). `enabled`
+    // false (the parent is Off, or the section is off) = the usual recessed label + chip; the value is kept.
+    private const float SubRowIndent = 12f;
+
+    private HudElement SubChipRow(string labelKey, string helpKey, string sectionKey, Func<bool> get, Action<bool> set,
+        Func<bool> enabled)
+        => SettingRow(
+            new SpacerElement(SubRowIndent, 1f),
+            new CellElement(new TextElement(() => _loc.T(labelKey),
+                Color: () => enabled() ? Mix(TextColor(), MutedText(), 0.5f) : DisabledLabel(PanelColor()), NoWrap: true)
+                { Ellipsize = true }, Weight: 1f),
+            OnOffChip(get, set, enabled),
+            HelpDot(labelKey, helpKey, sectionKey));
+
+    // [Select effects…] (Primary) + muted "N always · M never" (picked groups over both types). Opens the effect picker
+    // centred on this window. `enabled` false (section off) = recessed pill (click swallowed) + faded status.
     private HudElement SelectEffectsRow(Func<bool>? enabled = null) => SettingRow(
-        NeutralButton(() => _loc.T("tl.button.selectEffects"), OpenSelectEffects, SelectPillLabelW, enabled),   // .Open.cs
-        new CellElement(new TextElement(() => _loc.T("tl.desc.selectEffects"),
+        PrimaryButton(() => _loc.T("tl.button.selectEffects"), OpenSelectEffects, SelectPillLabelW, enabled),   // .Open.cs
+        new CellElement(new TextElement(SelectPicksStatus,
             Color: () => On(enabled) ? MutedText() : DisabledLabel(PanelColor()), NoWrap: true)
             { Ellipsize = true }, Weight: 1f));
+
+    // "N always · M never" — the picked GROUP counts (EnsureTickCounts, Plugin.SelectWindow.Rows.cs: recounted only when a
+    // pick changes; per id until the picker's tables have loaded). FmtCache → no allocation per refresh.
+    private readonly FmtCache _picksStatusFmt = new();
+
+    private string SelectPicksStatus()
+    {
+        EnsureTickCounts();
+        return _picksStatusFmt.Get(_loc.T("tl.desc.picks"), _dtAlways + _btAlways, _dtNever + _btNever);
+    }
 
     // Right-column sections show a muted "off" hint in the caption while switched off (prototype CAST BAR state).
     private string SectionOffHint(bool on) => on ? string.Empty : _loc.T("tl.hint.off");

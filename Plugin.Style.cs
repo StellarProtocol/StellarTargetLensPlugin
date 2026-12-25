@@ -169,6 +169,15 @@ public sealed partial class Plugin
     private HudElement NeutralButton(Func<string> label, Action onClick, float width, Func<bool>? enabled = null) =>
         PillButton(label, NeutralFill, NeutralText, onClick, width, enabled);
 
+    // Primary (the main action, solid accent): label WHITE when white reaches 3:1 on the accent, else near-black #1F1F1F
+    // (≥ 4.5:1) — the house solid-fill label rule (a mid-grey "darkened white" reads as disabled).
+    private static readonly ColorRgba NearBlack = new(0x1F / 255f, 0x1F / 255f, 0x1F / 255f, 1f);
+    private ColorRgba PrimaryText()
+        => ContrastRatio(Luminance(White), Luminance(AccentColor())) >= SolidMinContrast ? White : NearBlack;
+
+    private HudElement PrimaryButton(Func<string> label, Action onClick, float width, Func<bool>? enabled = null) =>
+        PillButton(label, AccentColor, PrimaryText, onClick, width, enabled);
+
     private HudElement CautionButton(Func<string> label, Action onClick, float width, Func<bool>? enabled = null) =>
         PillButton(label, CautionFill, CautionText, onClick, width, enabled);
 
